@@ -324,9 +324,14 @@ document.addEventListener('DOMContentLoaded', function() {
             const guiche = data.recruiters[i];
             const desempenho = data.recruiterPerformance[i];
             
-            if (!guiche) continue;
-            nomesRecrutadores.push(labelGuiche(guiche, dataAtualSelecionada));
-            desempenhoRecrutadores.push(desempenho);
+            const nomeRecrutador = data.recruiterLabels && data.recruiterLabels[i]
+                ? data.recruiterLabels[i]
+                : labelGuiche(guiche, dataAtualSelecionada);
+
+            if (guiche && nomeRecrutador) {
+                nomesRecrutadores.push(nomeRecrutador);
+                desempenhoRecrutadores.push(desempenho);
+            }
         }
 
         recruiterPerformanceChart.data.labels = nomesRecrutadores;

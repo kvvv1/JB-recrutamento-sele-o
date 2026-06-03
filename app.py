@@ -154,6 +154,7 @@ try:
         try:
             PDFKIT_CONFIGURATION = pdfkit.configuration(wkhtmltopdf=WKHTMLTOPDF_CMD)
             PDFKIT_CONFIG = PDFKIT_CONFIGURATION
+            PDFKIT_AVAILABLE = True
             logger.info("pdfkit configurado com wkhtmltopdf: %s", WKHTMLTOPDF_CMD)
             print(f"✅ pdfkit configurado com wkhtmltopdf: {WKHTMLTOPDF_CMD}")
         except Exception as exc:  # noqa: BLE001
@@ -384,29 +385,12 @@ def ensure_parent_directory(path: Path) -> None:
 
 
 
-# Funções utilitárias para obter conexões com o SQL Server
-
-
-def _get_connection_string(env_var_name):
-
-    conn_str = os.environ.get(env_var_name)
-
-    if not conn_str:
-
-        raise RuntimeError(
-
-            f"Defina a variável de ambiente {env_var_name} com a string de conexão do SQL Server."
-
-        )
-
-    return conn_str
-
+# Função para conectar ao banco de dados SQL Server
 
 
 def get_sql_server_connection():
     connection_string = "DRIVER={ODBC Driver 18 for SQL Server};SERVER=SRVDB01;DATABASE=SistemaRS;UID=sa;PWD=jblimpeza2015;TrustServerCertificate=yes;Encrypt=yes;"
     return pyodbc.connect(connection_string)
-
 
 def get_jbc_connection():
     connection_string = "DRIVER={ODBC Driver 18 for SQL Server};SERVER=SRVDB01;DATABASE=Jbc ;UID=sa;PWD=jblimpeza2015;TrustServerCertificate=yes;Encrypt=yes;"
@@ -432,13 +416,13 @@ def format_date(date_value):
 
             return datetime.datetime.strptime(date_value, '%Y-%m-%d').strftime('%d/%m/%Y')
 
-        return "Formato de data inesperado" 
+        return "Formato de data inesperado"
 
     except Exception as e:
 
         print(f"Erro ao formatar data: {e} | Valor recebido: {date_value}")
 
-        return "Data inválida"       
+        return "Data inválida"
 
 
 
@@ -454,7 +438,7 @@ def salvar_ficha_log(dados):
 
         os.makedirs(log_dir)  # Cria a pasta se não existir
 
-    
+
 
     with open(os.path.join(log_dir, "fichas_salvas.txt"), "a", encoding="utf-8") as f:
 
@@ -472,17 +456,17 @@ def salvar_ficha_log(dados):
 
 app = Flask(__name__, static_folder='static')
 
-app.config['SECRET_KEY'] = os.environ.get('SECRET_KEY', 'change-me')
+app.config['SECRET_KEY'] = 'secret!'
 
 app.config['PERMANENT_SESSION_LIFETIME'] = timedelta(hours=2)
 
-app.config['SESSION_REFRESH_EACH_REQUEST'] = True  
+app.config['SESSION_REFRESH_EACH_REQUEST'] = True
 
-app.config['SESSION_COOKIE_SECURE'] = False  
+app.config['SESSION_COOKIE_SECURE'] = False
 
-app.config['SESSION_COOKIE_HTTPONLY'] = True  
+app.config['SESSION_COOKIE_HTTPONLY'] = True
 
-app.config['SESSION_COOKIE_SAMESITE'] = 'Lax' 
+app.config['SESSION_COOKIE_SAMESITE'] = 'Lax'
 
 
 
@@ -490,7 +474,7 @@ app.config['SESSION_COOKIE_SAMESITE'] = 'Lax'
 
 def make_session_permanent():
 
-    session.permanent = True  
+    session.permanent = True
 
 
 
@@ -501,6 +485,48 @@ DATABASE = 'app.db'
 
 
 BRASILIA_TZ = pytz.timezone('America/Sao_Paulo')
+
+
+RECRUTADORES_BLOQUEADOS_PARA_NOVA_FICHA = {'ana.lourenco'}
+
+GUICHE_3_TRANSFER_DATE = '2026-06-01'
+GUICHE_3_CURRENT_OWNER = 'Vanessa Miranda'
+GUICHE_3_PREVIOUS_OWNER = 'Thiago Mafra'
+
+CARGOS_INDICADOS_OPCOES = [
+    'MANUTENÇÃO',
+    'ADMINISTRATIVO',
+    'JOVEM APRENDIZ LIMPEZA',
+    'JOVEM APRENDIZ ADMINISTRATIVO',
+    'MANOBRISTA',
+    'RECEPCIONISTA',
+    'PORTARIA',
+    'ASG',
+    'ZELADORIA',
+    'MENSAGEIRO',
+    'COPEIRA',
+    'SUPERVISOR PREDIAL',
+]
+
+
+@app.context_processor
+def inject_cargos_indicados_opcoes():
+    return {
+        'cargos_indicados_opcoes': CARGOS_INDICADOS_OPCOES,
+        'resolve_curriculo_filename': resolve_curriculo_filename
+    }
+
+
+def recrutador_bloqueado_para_nova_ficha():
+
+    username = getattr(current_user, 'username', '')
+
+    return username in RECRUTADORES_BLOQUEADOS_PARA_NOVA_FICHA
+
+
+def resposta_recrutador_bloqueado_nova_ficha():
+
+    return "Este recrutador nao esta habilitado para criar novas fichas."
 
 
 
@@ -517,6 +543,48 @@ UPLOAD_DIR = os.path.join('static', 'uploads')
 if not os.path.exists(UPLOAD_DIR):
 
     os.makedirs(UPLOAD_DIR)
+
+ALLOWED_CURRICULO_EXTENSIONS = {'pdf', 'doc', 'docx', 'txt', 'jpg', 'jpeg', 'png', 'webp'}
+MAX_CURRICULO_SIZE = 10 * 1024 * 1024
+
+
+def allowed_curriculo_file(filename):
+
+    if not filename or '.' not in filename:
+
+        return False
+
+    extension = filename.rsplit('.', 1)[1].lower()
+
+    return extension in ALLOWED_CURRICULO_EXTENSIONS
+
+
+def resolve_curriculo_filename(filename):
+
+    if not filename:
+
+        return None
+
+    filename = os.path.basename(str(filename).strip())
+
+    if not filename:
+
+        return None
+
+    candidates = [
+        filename,
+        secure_filename(filename),
+        filename.replace(' ', '_'),
+        secure_filename(filename).lower()
+    ]
+
+    for candidate in dict.fromkeys(candidates):
+
+        if candidate and os.path.isfile(os.path.join(UPLOAD_DIR, candidate)):
+
+            return candidate
+
+    return None
 
 
 
@@ -960,35 +1028,11 @@ def atualizar_situacao_em_massa(cursor, db):
 
         print(f"Atualizou {cursor.rowcount} registros para situação 'Admitido'")
 
-        # ---------------------------------------------------------
-
-        # 1.5. Em processo de admissão (prioridade alta) → admitido = 'Em processo de admissão'
-
-        # ---------------------------------------------------------
-
-        update_em_processo = """
-
-            UPDATE registration_form WITH (ROWLOCK)
-
-            SET situacao = ?
-
-            WHERE LOWER(admitido) = 'em processo de admissão'
-
-              AND (situacao IS NULL OR situacao <> ?)
-
-        """
-
-        cursor.execute(update_em_processo, ('Em processo de admissão', 'Em processo de admissão'))
-
-        total_atualizadas += cursor.rowcount
-
-        print(f"Atualizou {cursor.rowcount} registros para situação 'Em processo de admissão'")
-
 
 
         # ---------------------------------------------------------
 
-        # 2. Reprovado RH → admitido ≠ 'Sim' e admitido ≠ 'Em processo de admissão' e avaliacao_rh = 'Reprovado'
+        # 2. Reprovado RH → admitido ≠ 'Sim' e avaliacao_rh = 'Reprovado'
 
         # ---------------------------------------------------------
 
@@ -999,7 +1043,7 @@ def atualizar_situacao_em_massa(cursor, db):
             SET situacao = ?
 
             WHERE LOWER(admitido) <> 'sim'
-              AND LOWER(admitido) <> 'em processo de admissão'
+
               AND LOWER(avaliacao_rh) = 'reprovado'
 
               AND (situacao IS NULL OR situacao <> ?)
@@ -1027,7 +1071,7 @@ def atualizar_situacao_em_massa(cursor, db):
             SET situacao = ?
 
             WHERE LOWER(admitido) <> 'sim'
-              AND LOWER(admitido) <> 'em processo de admissão'
+
               AND LOWER(avaliacao_rh) = 'aprovado'
 
               AND LOWER(sindicancia) = 'reprovado'
@@ -1057,7 +1101,7 @@ def atualizar_situacao_em_massa(cursor, db):
             SET situacao = ?
 
             WHERE LOWER(admitido) <> 'sim'
-              AND LOWER(admitido) <> 'em processo de admissão'
+
               AND LOWER(avaliacao_rh) = 'aprovado'
 
               AND LOWER(sindicancia) = 'aprovado'
@@ -1089,7 +1133,7 @@ def atualizar_situacao_em_massa(cursor, db):
             SET situacao = ?
 
             WHERE LOWER(admitido) <> 'sim'
-              AND LOWER(admitido) <> 'em processo de admissão'
+
               AND LOWER(avaliacao_rh) = 'aprovado'
 
               AND LOWER(sindicancia) = 'em verificação'
@@ -1119,7 +1163,7 @@ def atualizar_situacao_em_massa(cursor, db):
             SET situacao = ?
 
             WHERE LOWER(admitido) <> 'sim'
-              AND LOWER(admitido) <> 'em processo de admissão'
+
               AND LOWER(avaliacao_rh) = 'aprovado'
 
               AND LOWER(sindicancia) = 'aprovado'
@@ -1151,7 +1195,7 @@ def atualizar_situacao_em_massa(cursor, db):
             SET situacao = ?
 
             WHERE LOWER(admitido) <> 'sim'
-              AND LOWER(admitido) <> 'em processo de admissão'
+
               AND LOWER(avaliacao_rh) = 'aprovado'
 
               AND LOWER(sindicancia) = 'aprovado'
@@ -1183,7 +1227,7 @@ def atualizar_situacao_em_massa(cursor, db):
             SET situacao = ?
 
             WHERE LOWER(admitido) <> 'sim'
-              AND LOWER(admitido) <> 'em processo de admissão'
+
               AND LOWER(avaliacao_rh) = 'aprovado'
 
               AND LOWER(sindicancia) = 'aprovado'
@@ -1215,7 +1259,7 @@ def atualizar_situacao_em_massa(cursor, db):
             SET situacao = ?
 
             WHERE LOWER(admitido) <> 'sim'
-              AND LOWER(admitido) <> 'em processo de admissão'
+
               AND LOWER(avaliacao_rh) = 'aprovado'
 
               AND (sindicancia IS NULL OR sindicancia = '')
@@ -1245,7 +1289,7 @@ def atualizar_situacao_em_massa(cursor, db):
             SET situacao = ?
 
             WHERE LOWER(admitido) <> 'sim'
-              AND LOWER(admitido) <> 'em processo de admissão'
+
               AND ( (avaliacao_rh IS NULL OR avaliacao_rh = '')
 
                     AND (avaliacao_gerencia IS NULL OR avaliacao_gerencia = '')
@@ -1310,11 +1354,11 @@ def get_ticket_counts_by_category(db, start_date, end_date, category='ALL'):
 
     cursor = db.cursor()
 
-    
+
 
     if category != 'ALL':
 
-        cursor.execute("SELECT COUNT(*) FROM tickets WHERE category = ? AND created_at BETWEEN ? AND ?", 
+        cursor.execute("SELECT COUNT(*) FROM tickets WHERE category = ? AND created_at BETWEEN ? AND ?",
 
                        (category, start_date, end_date))
 
@@ -1326,7 +1370,7 @@ def get_ticket_counts_by_category(db, start_date, end_date, category='ALL'):
 
         for cat in categories:
 
-            cursor.execute("SELECT COUNT(*) FROM tickets WHERE category = ? AND created_at BETWEEN ? AND ?", 
+            cursor.execute("SELECT COUNT(*) FROM tickets WHERE category = ? AND created_at BETWEEN ? AND ?",
 
                            (cat, start_date, end_date))
 
@@ -1346,7 +1390,7 @@ def get_recruiter_performance(db, start_date, end_date):
 
     cursor = db.cursor()
 
-    
+
 
     # Obter a lista de recrutadores distintos
 
@@ -1354,7 +1398,7 @@ def get_recruiter_performance(db, start_date, end_date):
 
     recruiters = cursor.fetchall()
 
-    
+
 
     # Calcular o número de tickets para cada recrutador no intervalo de datas
 
@@ -1364,13 +1408,13 @@ def get_recruiter_performance(db, start_date, end_date):
 
         recruiter_name = recruiter[0]
 
-        cursor.execute("SELECT COUNT(*) FROM tickets WHERE recruiter = ? AND created_at BETWEEN ? AND ?", 
+        cursor.execute("SELECT COUNT(*) FROM tickets WHERE recruiter = ? AND created_at BETWEEN ? AND ?",
 
                        (recruiter_name, start_date, end_date))
 
         performance[recruiter_name] = cursor.fetchone()[0]
 
-    
+
 
     cursor.close()
 
@@ -1386,7 +1430,7 @@ def get_average_times_by_category(db, start_date, end_date, time_type):
 
     categories = ['Admissão', 'Demissão', 'Entrevista', 'Agendado', 'Treinamento', 'Documentação', 'Outros']
 
-    
+
 
     cursor = db.cursor()
 
@@ -1398,7 +1442,7 @@ def get_average_times_by_category(db, start_date, end_date, time_type):
 
         average_times[category] = cursor.fetchone()[0] or 0
 
-    
+
 
     cursor.close()
 
@@ -1414,27 +1458,27 @@ def get_tickets_comparison(db, start_date, end_date):
 
     query_issued = '''
 
-        SELECT DATEPART(wk, created_at) as week, COUNT(*) 
+        SELECT DATEPART(wk, created_at) as week, COUNT(*)
 
-        FROM tickets 
+        FROM tickets
 
-        WHERE created_at BETWEEN ? AND ? 
+        WHERE created_at BETWEEN ? AND ?
 
         GROUP BY DATEPART(wk, created_at)
 
     '''
 
-    
+
 
     # Consulta para tickets concluídos por semana
 
     query_completed = '''
 
-        SELECT DATEPART(wk, created_at) as week, COUNT(*) 
+        SELECT DATEPART(wk, created_at) as week, COUNT(*)
 
-        FROM tickets 
+        FROM tickets
 
-        WHERE status = 'CONCLUIDO' AND created_at BETWEEN ? AND ? 
+        WHERE status = 'CONCLUIDO' AND created_at BETWEEN ? AND ?
 
         GROUP BY DATEPART(wk, created_at)
 
@@ -1510,7 +1554,7 @@ def save_registration_form(ticket_data):
 
     cursor = db.cursor()
 
-    
+
 
     # Mapeamento dos dados para o formato correto do registration_form no SQL Server
 
@@ -1548,7 +1592,7 @@ def save_registration_form(ticket_data):
 
     ))
 
-    
+
 
     db.commit()
 
@@ -1567,7 +1611,7 @@ def load_user(user_id):
 
     user_row = cursor.fetchone()
 
-    
+
 
     if user_row:
 
@@ -1575,7 +1619,7 @@ def load_user(user_id):
 
         return User(user_row[0], user_row[1], user_row[2], user_row[3], user_row[4], user_row[5])
 
-    
+
 
     cursor.close()
 
@@ -1669,7 +1713,7 @@ def login():
 
                 senha_valida = False
 
-                
+
 
                 # Verificar se é um hash pbkdf2_sha256
 
@@ -1693,7 +1737,7 @@ def login():
 
                     print(f"ATENÇÃO: Senha em texto puro detectada para o usuário {username}. Recomendado atualizar para hash seguro.")
 
-                
+
 
                 if senha_valida:
                     user = User(user_id, db_username, name, email, db_password, is_admin)
@@ -1705,13 +1749,13 @@ def login():
                     session.clear()
                     session.modified = True
                     login_user(user, remember=False)
-                    
+
                     # Registrar o login
                     log_login(user_id, username)
-                    
+
                     # Verificar se existem fichas perdidas para recuperação
                     check_for_lost_forms(user_id)
-                    
+
                     # Redirecionar para a página solicitada originalmente ou home
                     next_page = request.args.get('next')
 
@@ -1751,7 +1795,7 @@ def log_login(user_id, username):
 
         cursor = db.cursor()
 
-        
+
 
         # Registrar o login no log de atividades
 
@@ -1763,7 +1807,7 @@ def log_login(user_id, username):
 
         ''', (user_id, 'LOGIN', f"Login bem-sucedido para o usuário {username}"))
 
-        
+
 
         db.commit()
 
@@ -1789,7 +1833,7 @@ def check_for_lost_forms(user_id):
 
         backup_dir = os.path.join('static', 'backups')
 
-        
+
 
         # Não fazer nada se os diretórios não existirem
 
@@ -1797,13 +1841,13 @@ def check_for_lost_forms(user_id):
 
             return
 
-            
+
 
         error_files = []
 
         backup_files = []
 
-        
+
 
         # Contar arquivos de erro não processados
 
@@ -1811,7 +1855,7 @@ def check_for_lost_forms(user_id):
 
             error_files = [f for f in os.listdir(error_dir) if f.endswith('.json') and not f.endswith('.processed')]
 
-            
+
 
         # Contar arquivos de backup não processados
 
@@ -1819,11 +1863,11 @@ def check_for_lost_forms(user_id):
 
             backup_files = [f for f in os.listdir(backup_dir) if f.endswith('.json') and not f.endswith('.processed')]
 
-            
+
 
         total_lost = len(error_files) + len(backup_files)
 
-        
+
 
         if total_lost > 0:
 
@@ -1831,7 +1875,7 @@ def check_for_lost_forms(user_id):
 
             message = f"Atenção: Existem {total_lost} fichas que podem precisar de recuperação. "
 
-            
+
 
             # Verificar se o usuário é administrador
 
@@ -1847,7 +1891,7 @@ def check_for_lost_forms(user_id):
 
             db.close()
 
-            
+
 
             if is_admin:
 
@@ -1857,7 +1901,7 @@ def check_for_lost_forms(user_id):
 
                 message += "Peça ao administrador para verificar o sistema de recuperação de fichas."
 
-            
+
 
             flash(Markup(message), 'warning')
 
@@ -2222,7 +2266,7 @@ def gerar_relatorio_excel():
 
         query = """
 
-        SELECT 
+        SELECT
 
             MONTH(created_at) AS Mes,
 
@@ -2252,7 +2296,7 @@ def gerar_relatorio_excel():
 
         query = """
 
-        SELECT 
+        SELECT
 
             guiche,
 
@@ -2278,7 +2322,7 @@ def gerar_relatorio_excel():
 
         query = """
 
-        SELECT 
+        SELECT
 
             MONTH(created_at) AS Mes,
 
@@ -2408,13 +2452,13 @@ def add_user():
 
         cursor.execute('''
 
-            INSERT INTO users (id, username, name, email, password, is_admin) 
+            INSERT INTO users (id, username, name, email, password, is_admin)
 
             VALUES (?, ?, ?, ?, ?, ?)
 
         ''', (next_id, username, name, email, password, is_admin))
 
-        
+
 
         # Confirma a transação
 
@@ -2621,7 +2665,7 @@ def delete_user(user_id):
 
 def painel():
 
-    
+
 
     db = get_sql_server_connection()
 
@@ -2669,7 +2713,7 @@ def painel():
 
     total_tickets = db.execute(
 
-        'SELECT COUNT(*) FROM dbo.tickets WHERE CONVERT(DATE, created_at) = ?', 
+        'SELECT COUNT(*) FROM dbo.tickets WHERE CONVERT(DATE, created_at) = ?',
 
         (today,)
 
@@ -2677,7 +2721,7 @@ def painel():
 
     total_concluido = db.execute(
 
-        'SELECT COUNT(*) FROM dbo.tickets WHERE status = ? AND CONVERT(DATE, concluded_at) = ?', 
+        'SELECT COUNT(*) FROM dbo.tickets WHERE status = ? AND CONVERT(DATE, concluded_at) = ?',
 
         ('CONCLUIDO', today)
 
@@ -2693,7 +2737,7 @@ def painel():
 
         category: db.execute(
 
-            'SELECT COUNT(*) FROM dbo.tickets WHERE category = ? AND status = ? AND CONVERT(DATE, created_at) = ?', 
+            'SELECT COUNT(*) FROM dbo.tickets WHERE category = ? AND status = ? AND CONVERT(DATE, created_at) = ?',
 
             (category, 'ESPERA', today)
 
@@ -2805,15 +2849,25 @@ def painel():
 
         # Conexão externa para busca adicional
 
-        conn = get_jbc_connection()
+        conn_str = (
+
+            'DRIVER={ODBC Driver 18 for SQL Server};'
+
+            'SERVER=srvdb01;DATABASE=JBC;UID=sa;PWD=jblimpeza2015;'
+
+            'TrustServerCertificate=yes;'
+
+        )
+
+        conn = pyodbc.connect(conn_str)
 
         cursor = conn.cursor()
 
-        cursor.execute('''SELECT pe_nome, pe_cep, pe_logradouro_end, pe_numero_end, pe_complemento_end, 
+        cursor.execute('''SELECT pe_nome, pe_cep, pe_logradouro_end, pe_numero_end, pe_complemento_end,
 
-                   pe_bairro_end, pe_cidade_end 
+                   pe_bairro_end, pe_cidade_end
 
-            FROM dbo.fo_pessoa 
+            FROM dbo.fo_pessoa
 
             WHERE pe_cpf = ?''', cpf)
 
@@ -2847,17 +2901,17 @@ def painel():
 
     return render_template(
 
-        'painel.html', 
+        'painel.html',
 
-        waiting_tickets=waiting_tickets, 
+        waiting_tickets=waiting_tickets,
 
-        called_tickets=called_tickets, 
+        called_tickets=called_tickets,
 
-        concluded_tickets=concluded_tickets, 
+        concluded_tickets=concluded_tickets,
 
-        total_tickets=total_tickets, 
+        total_tickets=total_tickets,
 
-        total_concluido=total_concluido, 
+        total_concluido=total_concluido,
 
         counts=counts,
 
@@ -2929,7 +2983,7 @@ def get_ticket(ticket_id):
 
             'recruiter': ticket[22] if len(ticket) > 22 else None  # Adicionando o recrutador
 
-            
+
 
         }
 
@@ -3070,7 +3124,7 @@ def update_ticket():
 
             UPDATE dbo.tickets
 
-            SET name = ?, category = ?, priority = ?, cpf = ?, cep = ?, rua = ?, numero = ?, complemento = ?, 
+            SET name = ?, category = ?, priority = ?, cpf = ?, cep = ?, rua = ?, numero = ?, complemento = ?,
 
                 bairro = ?, cidade = ?, telefones = ?, especificacao = ?, data_nasc = ?, ticket_number = ?, recruiter = ?
 
@@ -3285,7 +3339,7 @@ def export_pdf(cpf):
 
         print("🔹 Tudo pronto! Retornando arquivo para download.")
 
-        return send_file(output_pdf_path, mimetype='application/pdf', 
+        return send_file(output_pdf_path, mimetype='application/pdf',
 
                         as_attachment=True, download_name=f'Candidato_{cpf}.pdf')
 
@@ -3335,19 +3389,19 @@ def submit_form():
 
         curriculo = request.files.get('curriculo')
 
-        
+
 
         # Extrai o CPF para logs de rastreamento
 
         cpf = data.get('cpf', '').upper().strip() if data.get('cpf') else 'CPF_NAO_INFORMADO'
 
-        
+
 
         # Log inicial para rastreamento
 
         print(f"[{datetime.now()}] Iniciando salvamento para CPF: {cpf}")
 
-        
+
 
         # Estabelece a conexão com o banco
 
@@ -3359,7 +3413,7 @@ def submit_form():
 
                 raise Exception("Falha ao conectar ao banco de dados SQL Server")
 
-                
+
 
             cursor = db.cursor()
 
@@ -3433,7 +3487,7 @@ def submit_form():
 
             'telefone_recado': data.get('telefone_recado', '').strip(),
 
-            'email': data.get('email', '').lower().strip() if data.get('email') else '', 
+            'email': data.get('email', '').lower().strip() if data.get('email') else '',
 
             'estado_nasc': data.get('estado_nasc', '').upper().strip() if data.get('estado_nasc') else '',
 
@@ -3729,17 +3783,17 @@ def submit_form():
 
             return jsonify({"success": False, "message": "Erro ao verificar estrutura da tabela. Os dados foram salvos localmente e serão processados assim que possível."}), 500
 
-        
+
 
         # Filtrar o dicionário para incluir apenas colunas que existem na tabela
 
-        form_data_filtered = {k: (v if v is not None else '') 
+        form_data_filtered = {k: (v if v is not None else '')
 
-                           for k, v in form_data.items() 
+                           for k, v in form_data.items()
 
                            if k in column_names}
 
-        
+
 
         # Verificar se o CPF já está cadastrado com retry para casos de problemas temporários
 
@@ -3771,6 +3825,10 @@ def submit_form():
 
         if not existing_entry:
 
+            if recrutador_bloqueado_para_nova_ficha():
+
+                return jsonify({"success": False, "message": resposta_recrutador_bloqueado_nova_ficha()}), 403
+
             # Remove `id` antes da inserção para permitir que o SQL Server gere automaticamente
 
             form_data_filtered.pop('id', None)
@@ -3791,7 +3849,7 @@ def submit_form():
 
             print(f"[{datetime.now()}] INSERÇÃO - Colunas: {colunas_insert}")
 
-            
+
 
             # Prepara a query com os placeholders
 
@@ -3799,7 +3857,7 @@ def submit_form():
 
             valores = [form_data_filtered[col] for col in colunas_insert]
 
-            
+
 
             # Log detalhado para depuração
 
@@ -3817,7 +3875,7 @@ def submit_form():
 
             '''
 
-            
+
 
             # Executa a inserção com retry para casos de falha temporária
 
@@ -3829,7 +3887,7 @@ def submit_form():
 
                     cursor.execute(insert_query, valores)
 
-                    
+
 
                     # Recupera o ID gerado automaticamente
 
@@ -3837,13 +3895,13 @@ def submit_form():
 
                     novo_id = cursor.fetchone()[0]
 
-                    
+
 
                     # Log para depuração
 
                     print(f"[{datetime.now()}] SUCESSO - Novo ID gerado: {novo_id}")
 
-                    
+
 
                     # Teste de verificação para confirmar que o registro foi realmente inserido
 
@@ -3851,7 +3909,7 @@ def submit_form():
 
                     verify_entry = cursor.fetchone()
 
-                    
+
 
                     if verify_entry:
 
@@ -3863,7 +3921,7 @@ def submit_form():
 
                         raise Exception("Registro não encontrado após inserção")
 
-                        
+
 
                 except Exception as insert_error:
 
@@ -3917,7 +3975,7 @@ def submit_form():
 
                     admitido_existente = cursor.fetchone()
 
-                    
+
 
                     if not admitido_existente:
 
@@ -3927,7 +3985,7 @@ def submit_form():
 
                         novo_id_admitidos = cursor.fetchone()[0]
 
-                        
+
 
                         cursor.execute('''
 
@@ -3965,13 +4023,13 @@ def submit_form():
 
         print(f"Commit finalizado com sucesso para CPF: {cpf}")
 
-        
+
 
         # Depois do commit bem-sucedido, remove o backup local se existir
 
         _remover_backup_formulario(cpf)
 
-        
+
 
         return jsonify({"success": True, "message": "Cadastro realizado com sucesso!"})
 
@@ -3993,13 +4051,13 @@ def submit_form():
 
                 print(f"Erro ao fazer rollback: {rollback_error}")
 
-                
+
 
         erro_msg = str(e)
 
         print(f"ERRO GRAVE ao inserir no banco de dados: {erro_msg}")
 
-        
+
 
         # Armazena detalhes técnicos adicionais para depuração
 
@@ -4043,9 +4101,9 @@ def submit_form():
 
         return jsonify({
 
-            "success": False, 
+            "success": False,
 
-            "message": "Erro ao realizar o cadastro! Os dados foram salvos localmente e serão processados em breve.", 
+            "message": "Erro ao realizar o cadastro! Os dados foram salvos localmente e serão processados em breve.",
 
             "error": erro_msg
 
@@ -4097,7 +4155,7 @@ def _salvar_backup_formulario(dados):
 
             os.makedirs(backup_dir)
 
-            
+
 
         cpf = dados.get('cpf', 'sem_cpf')
 
@@ -4105,13 +4163,13 @@ def _salvar_backup_formulario(dados):
 
         filename = f"{cpf}_{timestamp}.json"
 
-        
+
 
         with open(os.path.join(backup_dir, filename), 'w', encoding='utf-8') as f:
 
             json.dump(dados, f, ensure_ascii=False, indent=4)
 
-            
+
 
         return True
 
@@ -4133,7 +4191,7 @@ def _remover_backup_formulario(cpf):
 
             return
 
-            
+
 
         for filename in os.listdir(backup_dir):
 
@@ -4141,7 +4199,7 @@ def _remover_backup_formulario(cpf):
 
                 os.remove(os.path.join(backup_dir, filename))
 
-                
+
 
     except Exception as e:
 
@@ -4158,13 +4216,13 @@ def _salvar_erro_local(cpf, tipo_erro, mensagem, dados):
 
             os.makedirs(error_dir)
 
-            
+
 
         timestamp = datetime.now().strftime('%Y%m%d_%H%M%S')
 
         filename = f"{cpf}_{tipo_erro}_{timestamp}.json"
 
-        
+
 
         erro_data = {
 
@@ -4180,13 +4238,13 @@ def _salvar_erro_local(cpf, tipo_erro, mensagem, dados):
 
         }
 
-        
+
 
         with open(os.path.join(error_dir, filename), 'w', encoding='utf-8') as f:
 
             json.dump(erro_data, f, ensure_ascii=False, indent=4)
 
-            
+
 
         return True
 
@@ -4242,17 +4300,13 @@ def banco_rs():
 
         "medicamento": "Medicamento de Uso Contínuo",
 
-       
+        "admitido": "Admitido",
 
         "avaliacao_rh": "Avaliação RH",
 
         "avaliacao_gerencia": "Avaliação Gerência",
 
         "avaliacao_geral": "Avaliação Geral",
-
-        "admitido": "Admitido",
-
-        "situacao": "Situação"
 
     }
 
@@ -4272,7 +4326,13 @@ def banco_rs():
 
         "grasielle.mapa": "Grasielle Mapa",
 
-        "guilherme.vieira": "Guilherme Vieira"
+        "guilherme.vieira": "Guilherme Vieira",
+
+        "thiago.mafra": "Thiago Mafra",
+
+        "vanessa.miranda": "Vanessa Miranda",
+
+        "ana.lourenco": "Ana Lourenço"
 
     }
 
@@ -4310,6 +4370,8 @@ def banco_rs():
 
     tatuagem = form_data.get('tatuagem', '')
 
+    admitido = form_data.get('admitido', '')
+
     cidade = form_data.get('cidade', '')
 
     regioes_preferencia = request.args.getlist('regioes_preferencia')
@@ -4320,7 +4382,11 @@ def banco_rs():
 
     sindicancia = form_data.get('sindicancia', '')
 
-    cargos_indicados = request.args.getlist('cargo_indicado')
+    cargos_indicados = [
+        cargo.upper().strip()
+        for cargo in request.args.getlist('cargo_indicado')
+        if cargo.strip()
+    ]
 
     avaliacao_rh = form_data.get('avaliacao_rh', '')
 
@@ -4334,7 +4400,7 @@ def banco_rs():
 
 
 
-    
+
 
     # Inicializar consulta base
 
@@ -4358,13 +4424,13 @@ def banco_rs():
 
         order_by_clause = 'ORDER BY created_at DESC'  # Padrão
 
-    
+
 
     # Atualize a query para incluir a cláusula ORDER BY
 
     query = f'''
 
-        SELECT *, 
+        SELECT *,
 
                ISNULL(cidade, '') + '/' + ISNULL(bairro, '') AS cidade_bairro,
 
@@ -4382,7 +4448,7 @@ def banco_rs():
 
         SELECT COUNT(*)
 
-        FROM registration_form 
+        FROM registration_form
 
         WHERE 1=1
 
@@ -4576,6 +4642,16 @@ def banco_rs():
 
         total_params.append(tatuagem)
 
+    if admitido:
+
+        query += ' AND LOWER(admitido) = LOWER(?)'
+
+        total_query += ' AND LOWER(admitido) = LOWER(?)'
+
+        params.append(admitido)
+
+        total_params.append(admitido)
+
 
 
     if regioes_preferencia:
@@ -4622,15 +4698,29 @@ def banco_rs():
 
         else:
 
-            query += ' AND recrutador LIKE ?'
-
-            total_query += ' AND recrutador LIKE ?'
-
             recrutador_formatado = f'%{recrutador.replace(".", "%")}%'
 
-            params.append(recrutador_formatado)
+            recrutador_nome = recrutador_nomes.get(recrutador)
 
-            total_params.append(recrutador_formatado)
+            if recrutador_nome:
+
+                query += ' AND (recrutador LIKE ? OR recrutador LIKE ?)'
+
+                total_query += ' AND (recrutador LIKE ? OR recrutador LIKE ?)'
+
+                params.extend([recrutador_formatado, f'%{recrutador_nome}%'])
+
+                total_params.extend([recrutador_formatado, f'%{recrutador_nome}%'])
+
+            else:
+
+                query += ' AND recrutador LIKE ?'
+
+                total_query += ' AND recrutador LIKE ?'
+
+                params.append(recrutador_formatado)
+
+                total_params.append(recrutador_formatado)
 
 
     if cargos_indicados:
@@ -4679,7 +4769,7 @@ def banco_rs():
 
         total_params.append(avaliacao_gerencia)
 
-    
+
 
     if assinatura_gerencia:
 
@@ -4808,21 +4898,6 @@ def banco_rs():
 
 
 
-    # Filtro por Admitido
-    admitido_filtro = form_data.get('admitido', '')
-    if admitido_filtro:
-        query += ' AND admitido = ?'
-        total_query += ' AND admitido = ?'
-        params.append(admitido_filtro)
-        total_params.append(admitido_filtro)
-
-    # Filtro por Situação
-    if situacao:
-        query += ' AND situacao = ?'
-        total_query += ' AND situacao = ?'
-        params.append(situacao)
-        total_params.append(situacao)
-
     # Parâmetros de paginação
 
     items_per_page = request.args.get('items_per_page', default=10, type=int)
@@ -4879,7 +4954,7 @@ def banco_rs():
 
         candidato_dict['cidade_bairro'] = cidade_bairro
 
-    
+
 
         # Formatar data
 
@@ -4931,7 +5006,7 @@ def banco_rs():
 
             candidato_dict['created_at'] = "Não disponível"
 
-    
+
 
         # Mapear o ID do recrutador para o nome amigável
 
@@ -4941,7 +5016,7 @@ def banco_rs():
 
             candidato_dict['recrutador'] = recrutador_nomes[recrutador_id]
 
-    
+
 
         candidatos_dict.append(candidato_dict)
 
@@ -5143,7 +5218,7 @@ def view_or_fill_inscription(id):
 
     cpf = ticket[12]  # CPF na coluna 12 do SQL Server
 
-    
+
 
     # Inicializa o dicionário form_data
 
@@ -5211,15 +5286,25 @@ def view_or_fill_inscription(id):
 
     try:
 
-        conn = get_jbc_connection()
+        conn_str = (
+
+            'DRIVER={ODBC Driver 18 for SQL Server};'
+
+            'SERVER=srvdb01;DATABASE=JBC;UID=sa;PWD=jblimpeza2015;'
+
+            'TrustServerCertificate=yes;'
+
+        )
+
+        conn = pyodbc.connect(conn_str)
 
         ext_cursor = conn.cursor()
 
         ext_cursor.execute('''
 
-            SELECT pe_nome, pe_cep, pe_logradouro_end, pe_numero_end, pe_complemento_end, pe_bairro_end, pe_cidade_end 
+            SELECT pe_nome, pe_cep, pe_logradouro_end, pe_numero_end, pe_complemento_end, pe_bairro_end, pe_cidade_end
 
-            FROM dbo.fo_pessoa 
+            FROM dbo.fo_pessoa
 
             WHERE pe_cpf = ?
 
@@ -5243,21 +5328,21 @@ def view_or_fill_inscription(id):
 
         form_data.update({
 
-            'nome_completo': external_data[0] if external_data[0] else '',           
+            'nome_completo': external_data[0] if external_data[0] else '',
 
-            'endereco': external_data[1] if external_data[1] else '',       
+            'endereco': external_data[1] if external_data[1] else '',
 
-            'numero': external_data[2] if external_data[2] else '',         
+            'numero': external_data[2] if external_data[2] else '',
 
-            'complemento': external_data[3] if external_data[3] else '',    
+            'complemento': external_data[3] if external_data[3] else '',
 
-            'cep': external_data[4] if external_data[4] else '',            
+            'cep': external_data[4] if external_data[4] else '',
 
-            'estado': external_data[5] if external_data[5] else '',         
+            'estado': external_data[5] if external_data[5] else '',
 
-            'cidade': external_data[6] if external_data[6] else '',         
+            'cidade': external_data[6] if external_data[6] else '',
 
-            'bairro': external_data[7] if external_data[7] else ''          
+            'bairro': external_data[7] if external_data[7] else ''
 
         })
 
@@ -5285,23 +5370,23 @@ def view_or_fill_inscription(id):
 
                     UPDATE registration_form
 
-                    SET nome_completo = ?, cep = ?, endereco = ?, numero = ?, complemento = ?, bairro = ?, cidade = ?, estado_nasc = ?, 
+                    SET nome_completo = ?, cep = ?, endereco = ?, numero = ?, complemento = ?, bairro = ?, cidade = ?, estado_nasc = ?,
 
-                        telefone = ?, telefone_recado = ?, cidade_nasc = ?, data_nasc = ?, idade = ?, numero_filhos = ?, filhos = ?, 
+                        telefone = ?, telefone_recado = ?, cidade_nasc = ?, data_nasc = ?, idade = ?, numero_filhos = ?, filhos = ?,
 
-                        estado_civil = ?, fumante = ?, bebida = ?, alergia = ?, medicamento_constante = ?, qual_medicamento = ?, 
+                        estado_civil = ?, fumante = ?, bebida = ?, alergia = ?, medicamento_constante = ?, qual_medicamento = ?,
 
-                        medicamento_uso_constante = ?, genero = ?, peso = ?, cor_pele = ?, tatuagem = ?, perfil = ?, 
+                        medicamento_uso_constante = ?, genero = ?, peso = ?, cor_pele = ?, tatuagem = ?, perfil = ?,
 
-                        cargo_indicado = ?, identidade = ?, cursos_realizados = ?, regioes_preferencia = ?, disponibilidade_horario = ?, 
+                        cargo_indicado = ?, identidade = ?, cursos_realizados = ?, regioes_preferencia = ?, disponibilidade_horario = ?,
 
-                        empresa1 = ?, cidade1 = ?, funcao1 = ?, data_admissao1 = ?, data_saida1 = ?, motivo_saida1 = ?, salario1 = ?, 
+                        empresa1 = ?, cidade1 = ?, funcao1 = ?, data_admissao1 = ?, data_saida1 = ?, motivo_saida1 = ?, salario1 = ?,
 
-                        empresa2 = ?, cidade2 = ?, funcao2 = ?, data_admissao2 = ?, data_saida2 = ?, motivo_saida2 = ?, salario2 = ?, 
+                        empresa2 = ?, cidade2 = ?, funcao2 = ?, data_admissao2 = ?, data_saida2 = ?, motivo_saida2 = ?, salario2 = ?,
 
-                        empresa3 = ?, cidade3 = ?, funcao3 = ?, data_admissao3 = ?, data_saida3 = ?, motivo_saida3 = ?, salario3 = ?, 
+                        empresa3 = ?, cidade3 = ?, funcao3 = ?, data_admissao3 = ?, data_saida3 = ?, motivo_saida3 = ?, salario3 = ?,
 
-                        empregos_informais = ?, nome_entrevistador = ?, avaliacao_rh = ?, assinatura_rh = ?, avaliacao_gerencia = ?, 
+                        empregos_informais = ?, nome_entrevistador = ?, avaliacao_rh = ?, assinatura_rh = ?, avaliacao_gerencia = ?,
 
                         assinatura_gerencia = ?, rota_trabalho = ?, curriculo = ?, situacao = ?, last_updated = GETDATE()
 
@@ -5313,27 +5398,27 @@ def view_or_fill_inscription(id):
 
                     data['nome_completo'], data.get('cep'), data.get('endereco'), data.get('numero'), data.get('complemento'),
 
-                    data.get('bairro'), data.get('cidade'), data.get('estado'), data.get('telefone'), data.get('telefone_recado'), data.get('cidade_nasc'), 
+                    data.get('bairro'), data.get('cidade'), data.get('estado'), data.get('telefone'), data.get('telefone_recado'), data.get('cidade_nasc'),
 
                     data.get('data_nasc'), data.get('idade'), data.get('numero_filhos'), data.get('filhos'), data.get('estado_civil'),
 
-                    data.get('fumante'), data.get('bebida'), data.get('alergia'), data.get('medicamento_constante'), data.get('qual_medicamento'), 
+                    data.get('fumante'), data.get('bebida'), data.get('alergia'), data.get('medicamento_constante'), data.get('qual_medicamento'),
 
-                    data.get('medicamento_constante'), data.get('genero'), data.get('peso'), data.get('cor_pele'), data.get('tatuagem'), 
+                    data.get('medicamento_constante'), data.get('genero'), data.get('peso'), data.get('cor_pele'), data.get('tatuagem'),
 
-                    data.get('perfil'), data.get('cargo_indicado'), data.get('identidade'), data.get('cursos_realizados'), data.get('regioes_preferencia'), 
+                    data.get('perfil'), data.get('cargo_indicado'), data.get('identidade'), data.get('cursos_realizados'), data.get('regioes_preferencia'),
 
-                    data.get('disponibilidade_horario'), data.get('empresa1'), data.get('cidade1'), data.get('funcao1'), data.get('data_admissao1'), 
+                    data.get('disponibilidade_horario'), data.get('empresa1'), data.get('cidade1'), data.get('funcao1'), data.get('data_admissao1'),
 
-                    data.get('data_saida1'), data.get('motivo_saida1'), data.get('salario1'), data.get('empresa2'), data.get('cidade2'), 
+                    data.get('data_saida1'), data.get('motivo_saida1'), data.get('salario1'), data.get('empresa2'), data.get('cidade2'),
 
-                    data.get('funcao2'), data.get('data_admissao2'), data.get('data_saida2'), data.get('motivo_saida2'), data.get('salario2'), 
+                    data.get('funcao2'), data.get('data_admissao2'), data.get('data_saida2'), data.get('motivo_saida2'), data.get('salario2'),
 
-                    data.get('empresa3'), data.get('cidade3'), data.get('funcao3'), data.get('data_admissao3'), data.get('data_saida3'), 
+                    data.get('empresa3'), data.get('cidade3'), data.get('funcao3'), data.get('data_admissao3'), data.get('data_saida3'),
 
-                    data.get('motivo_saida3'), data.get('salario3'), data.get('empregos_informais'), data.get('nome_entrevistador'), 
+                    data.get('motivo_saida3'), data.get('salario3'), data.get('empregos_informais'), data.get('nome_entrevistador'),
 
-                    data.get('avaliacao_rh'), data.get('assinatura_rh'), data.get('avaliacao_gerencia'), data.get('assinatura_gerencia'), 
+                    data.get('avaliacao_rh'), data.get('assinatura_rh'), data.get('avaliacao_gerencia'), data.get('assinatura_gerencia'),
 
                     data.get('rota_trabalho'), data.get('curriculo'), data.get('situacao'), data['cpf']
 
@@ -5347,19 +5432,19 @@ def view_or_fill_inscription(id):
 
                     INSERT INTO registration_form (
 
-                        cpf, nome_completo, cep, endereco, numero, complemento, bairro, cidade, estado_nasc, telefone, telefone_recado, 
+                        cpf, nome_completo, cep, endereco, numero, complemento, bairro, cidade, estado_nasc, telefone, telefone_recado,
 
-                        cidade_nasc, data_nasc, idade, numero_filhos, filhos, estado_civil, fumante, bebida, alergia, 
+                        cidade_nasc, data_nasc, idade, numero_filhos, filhos, estado_civil, fumante, bebida, alergia,
 
-                        medicamento_constante, qual_medicamento, medicamento_uso_constante, genero, peso, cor_pele, tatuagem, 
+                        medicamento_constante, qual_medicamento, medicamento_uso_constante, genero, peso, cor_pele, tatuagem,
 
-                        perfil, cargo_indicado, identidade, cursos_realizados, regioes_preferencia, disponibilidade_horario, 
+                        perfil, cargo_indicado, identidade, cursos_realizados, regioes_preferencia, disponibilidade_horario,
 
-                        empresa1, cidade1, funcao1, data_admissao1, data_saida1, motivo_saida1, salario1, empresa2, cidade2, 
+                        empresa1, cidade1, funcao1, data_admissao1, data_saida1, motivo_saida1, salario1, empresa2, cidade2,
 
-                        funcao2, data_admissao2, data_saida2, motivo_saida2, salario2, empresa3, cidade3, funcao3, data_admissao3, 
+                        funcao2, data_admissao2, data_saida2, motivo_saida2, salario2, empresa3, cidade3, funcao3, data_admissao3,
 
-                        data_saida3, motivo_saida3, salario3, empregos_informais, nome_entrevistador, avaliacao_rh, assinatura_rh, 
+                        data_saida3, motivo_saida3, salario3, empregos_informais, nome_entrevistador, avaliacao_rh, assinatura_rh,
 
                         avaliacao_gerencia, assinatura_gerencia, rota_trabalho, curriculo, situacao, created_at, last_updated
 
@@ -5371,23 +5456,23 @@ def view_or_fill_inscription(id):
 
                     data['cpf'], data['nome_completo'], data.get('cep'), data.get('endereco'), data.get('numero'), data.get('complemento'),
 
-                    data.get('bairro'), data.get('cidade'), data.get('estado'), data.get('telefone'), data.get('telefone_recado'), data.get('cidade_nasc'), data.get('data_nasc'), 
+                    data.get('bairro'), data.get('cidade'), data.get('estado'), data.get('telefone'), data.get('telefone_recado'), data.get('cidade_nasc'), data.get('data_nasc'),
 
-                    data.get('idade'), data.get('numero_filhos'), data.get('filhos'), data.get('estado_civil'), data.get('fumante'), data.get('bebida'), 
+                    data.get('idade'), data.get('numero_filhos'), data.get('filhos'), data.get('estado_civil'), data.get('fumante'), data.get('bebida'),
 
-                    data.get('alergia'), data.get('medicamento_constante'), data.get('qual_medicamento'), data.get('medicamento_constante'), data.get('genero'), 
+                    data.get('alergia'), data.get('medicamento_constante'), data.get('qual_medicamento'), data.get('medicamento_constante'), data.get('genero'),
 
-                    data.get('peso'), data.get('cor_pele'), data.get('tatuagem'), data.get('perfil'), data.get('cargo_indicado'), data.get('identidade'), 
+                    data.get('peso'), data.get('cor_pele'), data.get('tatuagem'), data.get('perfil'), data.get('cargo_indicado'), data.get('identidade'),
 
-                    data.get('cursos_realizados'), data.get('regioes_preferencia'), data.get('disponibilidade_horario'), data.get('empresa1'), data.get('cidade1'), 
+                    data.get('cursos_realizados'), data.get('regioes_preferencia'), data.get('disponibilidade_horario'), data.get('empresa1'), data.get('cidade1'),
 
-                    data.get('funcao1'), data.get('data_admissao1'), data.get('data_saida1'), data.get('motivo_saida1'), data.get('salario1'), data.get('empresa2'), 
+                    data.get('funcao1'), data.get('data_admissao1'), data.get('data_saida1'), data.get('motivo_saida1'), data.get('salario1'), data.get('empresa2'),
 
-                    data.get('cidade2'), data.get('funcao2'), data.get('data_admissao2'), data.get('data_saida2'), data.get('motivo_saida2'), data.get('salario2'), 
+                    data.get('cidade2'), data.get('funcao2'), data.get('data_admissao2'), data.get('data_saida2'), data.get('motivo_saida2'), data.get('salario2'),
 
-                    data.get('empresa3'), data.get('cidade3'), data.get('funcao3'), data.get('data_admissao3'), data.get('data_saida3'), data.get('motivo_saida3'), 
+                    data.get('empresa3'), data.get('cidade3'), data.get('funcao3'), data.get('data_admissao3'), data.get('data_saida3'), data.get('motivo_saida3'),
 
-                    data.get('salario3'), data.get('empregos_informais'), data.get('nome_entrevistador'), data.get('avaliacao_rh'), data.get('assinatura_rh'), 
+                    data.get('salario3'), data.get('empregos_informais'), data.get('nome_entrevistador'), data.get('avaliacao_rh'), data.get('assinatura_rh'),
 
                     data.get('avaliacao_gerencia'), data.get('assinatura_gerencia'), data.get('rota_trabalho'), data.get('curriculo'), data.get('situacao')
 
@@ -5474,7 +5559,7 @@ def manage_users():
 
         cursor.execute('''
 
-            INSERT INTO users (username, name, email, password, is_admin) 
+            INSERT INTO users (username, name, email, password, is_admin)
 
             VALUES (?, ?, ?, ?, ?)
 
@@ -5560,7 +5645,7 @@ def manage_candidates():
 
     cursor.close()
 
-    
+
 
     return render_template('manage_candidates.html', candidates=candidates)
 def user_logs():
@@ -5589,7 +5674,7 @@ def user_logs():
 
     query = '''
 
-        SELECT logs.id, logs.user_id, logs.action, logs.created_at, users.name 
+        SELECT logs.id, logs.user_id, logs.action, logs.created_at, users.name
 
         FROM user_logs AS logs
 
@@ -5637,7 +5722,7 @@ def user_logs():
 
         SELECT * FROM (
 
-            SELECT logs.id, logs.user_id, logs.action, logs.created_at, users.name, 
+            SELECT logs.id, logs.user_id, logs.action, logs.created_at, users.name,
 
                    ROW_NUMBER() OVER (ORDER BY logs.created_at DESC) AS row_num
 
@@ -5681,15 +5766,15 @@ def user_logs():
 
     return render_template(
 
-        'user_logs.html', 
+        'user_logs.html',
 
-        logs=logs, 
+        logs=logs,
 
-        pagination=pagination, 
+        pagination=pagination,
 
-        search_query=search_query, 
+        search_query=search_query,
 
-        user_id_filter=user_id_filter, 
+        user_id_filter=user_id_filter,
 
         action_filter=action_filter
 
@@ -5911,7 +5996,17 @@ def verify_cpf():
 
         # Caso o CPF não seja encontrado na tabela 'tickets', verificar no banco externo
 
-        conn = get_jbc_connection()
+        conn_str = (
+
+            'DRIVER={ODBC Driver 18 for SQL Server};'
+
+            'SERVER=srvdb01;DATABASE=JBC;UID=sa;PWD=jblimpeza2015;'
+
+            'TrustServerCertificate=yes;'
+
+        )
+
+        conn = pyodbc.connect(conn_str)
 
         ext_cursor = conn.cursor()
 
@@ -5919,9 +6014,9 @@ def verify_cpf():
 
         query_external = '''
 
-            SELECT pe_nome, pe_cep, pe_numero_end, pe_complemento_end 
+            SELECT pe_nome, pe_cep, pe_numero_end, pe_complemento_end
 
-            FROM dbo.fo_pessoa 
+            FROM dbo.fo_pessoa
 
             WHERE REPLACE(REPLACE(pe_cpf, '.', ''), '-', '') = ?
 
@@ -6071,7 +6166,17 @@ def verify_external_cpf(cpf, category):
 
     """
 
-    conn = get_jbc_connection()
+    conn_str = (
+
+        'DRIVER={ODBC Driver 18 for SQL Server};'
+
+        'SERVER=srvdb01;DATABASE=JBC;UID=sa;PWD=jblimpeza2015;'
+
+        'TrustServerCertificate=yes;'
+
+    )
+
+    conn = pyodbc.connect(conn_str)
 
     ext_cursor = conn.cursor()
 
@@ -6081,9 +6186,9 @@ def verify_external_cpf(cpf, category):
 
         ext_cursor.execute('''
 
-            SELECT pe_nome, pe_cep, pe_numero_end, pe_complemento_end 
+            SELECT pe_nome, pe_cep, pe_numero_end, pe_complemento_end
 
-            FROM dbo.fo_pessoa 
+            FROM dbo.fo_pessoa
 
             WHERE REPLACE(REPLACE(pe_cpf, '.', ''), '-', '') = ?
 
@@ -6220,7 +6325,7 @@ def verify_cpf_modal():
 
         print("CPF encontrado na tabela 'tickets'")  # Log para depuração
 
-        
+
 
         # Preenche os dados do ticket se encontrado
 
@@ -6334,7 +6439,17 @@ def verify_cpf_modal():
 
     # Se o CPF não for encontrado em nenhum dos bancos internos, verificar no banco externo
 
-    conn = get_jbc_connection()
+    conn_str = (
+
+        'DRIVER={ODBC Driver 18 for SQL Server};'
+
+        'SERVER=srvdb01;DATABASE=JBC;UID=sa;PWD=jblimpeza2015;'
+
+        'TrustServerCertificate=yes;'
+
+    )
+
+    conn = pyodbc.connect(conn_str)
 
     ext_cursor = conn.cursor()
 
@@ -6342,9 +6457,9 @@ def verify_cpf_modal():
 
     ext_cursor.execute('''
 
-        SELECT pe_nome, pe_cep, pe_numero_end, pe_complemento_end 
+        SELECT pe_nome, pe_cep, pe_numero_end, pe_complemento_end
 
-        FROM dbo.fo_pessoa 
+        FROM dbo.fo_pessoa
 
         WHERE REPLACE(REPLACE(pe_cpf, '.', ''), '-', '') = ?
 
@@ -6552,9 +6667,9 @@ def create_ticket():
 
         cursor.execute('''
 
-            INSERT INTO tickets (id, name, category, ticket_number, created_at, priority, stage, updated_at, 
+            INSERT INTO tickets (id, name, category, ticket_number, created_at, priority, stage, updated_at,
 
-                                 status, cpf, cep, rua, numero, complemento, bairro, cidade, telefones, recruiter, especificacao, data_nasc) 
+                                 status, cpf, cep, rua, numero, complemento, bairro, cidade, telefones, recruiter, especificacao, data_nasc)
 
             OUTPUT Inserted.id
 
@@ -6705,7 +6820,7 @@ def complete_registration():
 
         cursor = db.cursor()
 
-        
+
 
         cursor.execute('''
 
@@ -6715,7 +6830,7 @@ def complete_registration():
 
         ''', (cpf, name, cep, rua, numero, complemento, bairro, cidade, telefones))
 
-        
+
 
         db.commit()
 
@@ -6777,7 +6892,7 @@ def call_with_alert(id):
 
     updated_ticket = cursor.fetchone()
 
-    
+
 
     formatted_time = (
 
@@ -6809,7 +6924,7 @@ def call_with_alert(id):
 
     cursor.close()
 
-    
+
 
     return jsonify(success=True, ticket={
 
@@ -7053,11 +7168,11 @@ def get_ticket_counts_by_category(db, start_date, end_date, category='ALL'):
 
     categories = ['Admissão', 'Demissão', 'Entrevista', 'Agendado', 'Treinamento', 'Documentação', 'Outros']
 
-    
+
 
     if category != 'ALL':
 
-        cursor.execute('SELECT COUNT(*) FROM tickets WHERE category = ? AND created_at BETWEEN ? AND ?', 
+        cursor.execute('SELECT COUNT(*) FROM tickets WHERE category = ? AND created_at BETWEEN ? AND ?',
 
                        (category, start_date, end_date))
 
@@ -7069,13 +7184,13 @@ def get_ticket_counts_by_category(db, start_date, end_date, category='ALL'):
 
         for cat in categories:
 
-            cursor.execute('SELECT COUNT(*) FROM tickets WHERE category = ? AND created_at BETWEEN ? AND ?', 
+            cursor.execute('SELECT COUNT(*) FROM tickets WHERE category = ? AND created_at BETWEEN ? AND ?',
 
                            (cat, start_date, end_date))
 
             counts[cat] = cursor.fetchone()[0]
 
-    
+
 
     cursor.close()
 
@@ -7093,19 +7208,19 @@ def get_recruiter_performance(db, start_date, end_date):
 
     recruiters = cursor.fetchall()
 
-    
+
 
     performance = {}
 
     for recruiter in recruiters:
 
-        cursor.execute('SELECT COUNT(*) FROM tickets WHERE recruiter = ? AND created_at BETWEEN ? AND ?', 
+        cursor.execute('SELECT COUNT(*) FROM tickets WHERE recruiter = ? AND created_at BETWEEN ? AND ?',
 
                        (recruiter[0], start_date, end_date))
 
         performance[recruiter[0]] = cursor.fetchone()[0]
 
-    
+
 
     cursor.close()
 
@@ -7123,7 +7238,7 @@ def get_average_times_by_category(db, start_date, end_date, time_type):
 
     categories = ['Admissão', 'Demissão', 'Entrevista', 'Agendado', 'Treinamento', 'Documentação', 'Outros']
 
-    
+
 
     average_times = {}
 
@@ -7133,7 +7248,7 @@ def get_average_times_by_category(db, start_date, end_date, time_type):
 
         average_times[category] = cursor.fetchone()[0] or 0
 
-    
+
 
     cursor.close()
 
@@ -7153,11 +7268,11 @@ def get_tickets_comparison(db, start_date, end_date):
 
     query = '''
 
-        SELECT DATEPART(WEEK, created_at) as week, COUNT(*) 
+        SELECT DATEPART(WEEK, created_at) as week, COUNT(*)
 
-        FROM tickets 
+        FROM tickets
 
-        WHERE created_at BETWEEN ? AND ? 
+        WHERE created_at BETWEEN ? AND ?
 
         GROUP BY DATEPART(WEEK, created_at)
 
@@ -7173,11 +7288,11 @@ def get_tickets_comparison(db, start_date, end_date):
 
     query_concluido = '''
 
-        SELECT DATEPART(WEEK, created_at) as week, COUNT(*) 
+        SELECT DATEPART(WEEK, created_at) as week, COUNT(*)
 
-        FROM tickets 
+        FROM tickets
 
-        WHERE status = ? AND created_at BETWEEN ? AND ? 
+        WHERE status = ? AND created_at BETWEEN ? AND ?
 
         GROUP BY DATEPART(WEEK, created_at)
 
@@ -7231,7 +7346,7 @@ def indicadores():
 
     category = request.args.get('category', 'ALL')
 
-    
+
 
     # Definindo categorias
 
@@ -7261,7 +7376,7 @@ def indicadores():
 
     total_tickets = cursor.fetchone()[0] or 0
 
-    
+
 
     cursor.execute('SELECT COUNT(*) FROM tickets WHERE status = ? AND created_at BETWEEN ? AND ?', ('CONCLUIDO', start_date, end_date))
 
@@ -7295,7 +7410,7 @@ def indicadores():
 
     called_tickets = cursor.fetchall()
 
-    
+
 
     cursor.execute('SELECT * FROM tickets WHERE status = ? AND created_at BETWEEN ? AND ?', ('CONCLUIDO', start_date, end_date))
 
@@ -7482,7 +7597,7 @@ def indicadores_data():
 
         Converte objetos Row em listas/dicionários e lida com valores nulos.
 
-        
+
 
         Args:
 
@@ -7492,7 +7607,7 @@ def indicadores_data():
 
             force_row_with_zeros: Se True, retorna uma linha de zeros quando não há dados
 
-            
+
 
         Returns:
 
@@ -7534,13 +7649,13 @@ def indicadores_data():
 
                 row_data = list(row)
 
-                
+
 
             # Garante que valores None sejam convertidos para 0 em campos numéricos
 
             row_data = [0 if val is None else val for val in row_data]
 
-            
+
 
             # Verifica se o número de colunas está correto
 
@@ -7624,7 +7739,7 @@ def indicadores_data():
 
         query = """
 
-            SELECT 
+            SELECT
 
                 COUNT(*) AS total_registros,
 
@@ -7650,15 +7765,15 @@ def indicadores_data():
 
                 MIN(created_at) AS created_at,
 
-                SUM(CASE 
+                SUM(CASE
 
                         WHEN situacao NOT IN (
 
-                            'Aprovado RH', 'Reprovado RH', 
+                            'Aprovado RH', 'Reprovado RH',
 
-                            'Aprovado Sindicância', 'Reprovado Sindicância', 
+                            'Aprovado Sindicância', 'Reprovado Sindicância',
 
-                            'Aprovado Gerência', 'Reprovado Gerência', 
+                            'Aprovado Gerência', 'Reprovado Gerência',
 
                             'Admitido', 'Não Avaliado', 'Em Verificação', 'Em Conversa'
 
@@ -7666,7 +7781,7 @@ def indicadores_data():
 
                         AND LTRIM(RTRIM(ISNULL(situacao, ''))) <> ''
 
-                    THEN 1 ELSE 0 
+                    THEN 1 ELSE 0
 
                 END) AS outros
 
@@ -7710,7 +7825,7 @@ def indicadores_data():
 
         query = """
 
-            SELECT 
+            SELECT
 
                 CAST(r.created_at AS DATE) AS data_ordenacao,
 
@@ -7730,11 +7845,11 @@ def indicadores_data():
 
                 SUM(CASE WHEN r.situacao = 'Em Conversa' THEN 1 ELSE 0 END) AS total_em_conversa,
 
-                SUM(CASE 
+                SUM(CASE
 
-                        WHEN r.situacao NOT LIKE 'Aprovado%' 
+                        WHEN r.situacao NOT LIKE 'Aprovado%'
 
-                             AND r.situacao NOT LIKE 'Reprovado%' 
+                             AND r.situacao NOT LIKE 'Reprovado%'
 
                              AND r.situacao NOT LIKE 'Admitido%'
 
@@ -7742,7 +7857,7 @@ def indicadores_data():
 
                              AND r.situacao NOT IN ('Não Avaliado', 'Em Verificação', 'Em Conversa')
 
-                        THEN 1 ELSE 0 
+                        THEN 1 ELSE 0
 
                     END) AS total_outros
 
@@ -7774,7 +7889,7 @@ def indicadores_data():
 
         query = """
 
-            SELECT 
+            SELECT
 
                 CASE DATENAME(WEEKDAY, created_at)
 
@@ -7806,7 +7921,7 @@ def indicadores_data():
 
             GROUP BY DATENAME(WEEKDAY, created_at)
 
-            ORDER BY 
+            ORDER BY
 
                 CASE DATENAME(WEEKDAY, created_at)
 
@@ -7846,7 +7961,7 @@ def indicadores_data():
 
         query = """
 
-            SELECT 
+            SELECT
 
                 t.category,
 
@@ -7888,9 +8003,9 @@ def indicadores_data():
 
         query = """
 
-            SELECT 
+            SELECT
 
-                situacao, 
+                situacao,
 
                 COUNT(*) as total
 
@@ -7924,7 +8039,7 @@ def indicadores_data():
 
         query = """
 
-            SELECT 
+            SELECT
 
                 nome_completo,
 
@@ -7985,7 +8100,7 @@ def indicadores_data():
 
         query = """
 
-            SELECT 
+            SELECT
 
                 nome_completo,
 
@@ -8049,7 +8164,7 @@ def indicadores_data():
 
         query = """
 
-            SELECT 
+            SELECT
 
                 recrutador,
 
@@ -8067,11 +8182,11 @@ def indicadores_data():
 
                 SUM(CASE WHEN situacao = 'Em Conversa' THEN 1 ELSE 0 END) AS total_em_conversa,
 
-                SUM(CASE 
+                SUM(CASE
 
-                        WHEN situacao NOT LIKE 'Aprovado%' 
+                        WHEN situacao NOT LIKE 'Aprovado%'
 
-                             AND situacao NOT LIKE 'Reprovado%' 
+                             AND situacao NOT LIKE 'Reprovado%'
 
                              AND situacao NOT LIKE 'Admitido%'
 
@@ -8079,7 +8194,7 @@ def indicadores_data():
 
                              AND situacao NOT IN ('Não Avaliado', 'Em Verificação', 'Em Conversa')
 
-                        THEN 1 ELSE 0 
+                        THEN 1 ELSE 0
 
                     END) AS total_outros
 
@@ -8111,7 +8226,7 @@ def indicadores_data():
 
         query = """
 
-            SELECT 
+            SELECT
 
                 t.category,
 
@@ -8145,7 +8260,7 @@ def indicadores_data():
 
         query = """
 
-            SELECT 
+            SELECT
 
                 YEAR(t.created_at) AS ano,
 
@@ -8191,7 +8306,7 @@ def indicadores_data():
 
         query = """
 
-            SELECT 
+            SELECT
 
                 CONVERT(VARCHAR, created_at, 103) as data,
 
@@ -8255,7 +8370,7 @@ def exportar_relatorio_situacao():
 
     data_final = request.args.get('data_final')
 
-    
+
 
     # Convertendo as datas para o formato correto para SQL
 
@@ -8263,7 +8378,7 @@ def exportar_relatorio_situacao():
 
     data_final_obj = datetime.strptime(data_final, '%Y-%m-%d')
 
-    
+
 
     # Consulta SQL usando os parâmetros de data
 
@@ -8325,13 +8440,15 @@ def exportar_relatorio_situacao():
 
     """
 
-    
+
 
     # Executar a consulta e obter os resultados
 
-    conn = get_sql_server_connection()
+    connection_string = 'DRIVER={ODBC Driver 18 for SQL Server};SERVER=srvdb01;DATABASE=SistemaRS;UID=sa;PWD=jblimpeza2015;TrustServerCertificate=yes;'
 
-    
+    conn = pyodbc.connect(connection_string)
+
+
 
     try:
 
@@ -8341,7 +8458,7 @@ def exportar_relatorio_situacao():
 
         data_final_sql = data_final_obj.strftime('%Y-%m-%d 23:59:59')
 
-        
+
 
         # Usar cursor em vez de pandas diretamente para evitar o aviso
 
@@ -8349,25 +8466,25 @@ def exportar_relatorio_situacao():
 
         cursor.execute(query, [data_inicial_sql, data_final_sql])
 
-        
+
 
         # Obter as colunas
 
         columns = [column[0] for column in cursor.description]
 
-        
+
 
         # Obter os dados
 
         data = cursor.fetchall()
 
-        
+
 
         # Criar o DataFrame manualmente
 
         df = pd.DataFrame([list(row) for row in data], columns=columns)
 
-        
+
 
         # Verificar se o DataFrame tem dados
 
@@ -8375,7 +8492,7 @@ def exportar_relatorio_situacao():
 
             return jsonify({"message": "Nenhum dado encontrado para o período selecionado"}), 404
 
-        
+
 
         # Gerar arquivo Excel na memória
 
@@ -8385,7 +8502,7 @@ def exportar_relatorio_situacao():
 
             df.to_excel(writer, sheet_name='Relatório de Situação', index=False)
 
-            
+
 
             # Formatar a planilha
 
@@ -8393,7 +8510,7 @@ def exportar_relatorio_situacao():
 
             worksheet = writer.sheets['Relatório de Situação']
 
-            
+
 
             # Formato de cabeçalho
 
@@ -8411,7 +8528,7 @@ def exportar_relatorio_situacao():
 
             })
 
-            
+
 
             # Aplicar formato aos cabeçalhos
 
@@ -8419,7 +8536,7 @@ def exportar_relatorio_situacao():
 
                 worksheet.write(0, col_num, value, header_format)
 
-                
+
 
             # Ajustar largura das colunas
 
@@ -8429,7 +8546,7 @@ def exportar_relatorio_situacao():
 
                 worksheet.set_column(i, i, column_width)
 
-        
+
 
         # Preparar para download
 
@@ -8437,7 +8554,7 @@ def exportar_relatorio_situacao():
 
         nome_arquivo = f"Relatorio_Situacao_{data_inicial_obj.strftime('%d-%m-%Y')}_a_{data_final_obj.strftime('%d-%m-%Y')}.xlsx"
 
-        
+
 
         return send_file(
 
@@ -8451,7 +8568,7 @@ def exportar_relatorio_situacao():
 
         )
 
-    
+
 
     except Exception as e:
 
@@ -8507,7 +8624,7 @@ def indicadores_export():
 
         query = """
 
-            SELECT 
+            SELECT
 
                 COUNT(*) AS total_registros,
 
@@ -8531,15 +8648,15 @@ def indicadores_export():
 
                 SUM(CASE WHEN situacao = 'Em Conversa' THEN 1 ELSE 0 END) AS em_conversa,
 
-                SUM(CASE 
+                SUM(CASE
 
                         WHEN situacao NOT IN (
 
-                            'Aprovado RH', 'Reprovado RH', 
+                            'Aprovado RH', 'Reprovado RH',
 
-                            'Aprovado Sindicância', 'Reprovado Sindicância', 
+                            'Aprovado Sindicância', 'Reprovado Sindicância',
 
-                            'Aprovado Gerência', 'Reprovado Gerência', 
+                            'Aprovado Gerência', 'Reprovado Gerência',
 
                             'Admitido', 'Não Avaliado', 'Em Verificação', 'Em Conversa'
 
@@ -8547,7 +8664,7 @@ def indicadores_export():
 
                         AND LTRIM(RTRIM(ISNULL(situacao, ''))) <> ''
 
-                    THEN 1 ELSE 0 
+                    THEN 1 ELSE 0
 
                 END) AS outros
 
@@ -8947,7 +9064,7 @@ def get_indicators():
         cursor.execute(recruiter_query, (category_filter,))
     else:
         cursor.execute(recruiter_query)
-    
+
     recruiters = cursor.fetchall()
 
     # Determina a data de referência para mapear nomes amigáveis (usa end_date/start_date ou hoje)
@@ -9018,7 +9135,7 @@ def get_indicators():
 
     period = request.args.get('period')
 
-    
+
 
     db = get_sql_server_connection()
 
@@ -9030,13 +9147,13 @@ def get_indicators():
 
     categories = ['Admissão', 'Demissão', 'Entrevista', 'Agendado', 'Treinamento', 'Documentação', 'Outros']
 
-    
+
 
     # Aplicar filtro de categoria se necessário
 
     filtered_categories = [category_filter] if category_filter and category_filter in categories else categories
 
-    
+
 
     # Definir intervalo de datas com base no período
 
@@ -9044,7 +9161,7 @@ def get_indicators():
 
     end_date = date  # Por padrão, mesmo dia
 
-    
+
 
     if period:
 
@@ -9172,61 +9289,135 @@ def get_indicators():
 
         cursor.execute(recruiter_query)
 
-    
+
 
     recruiters = cursor.fetchall()
 
-    
+
+
+    def parse_indicator_date(value):
+
+        try:
+
+            return datetime.strptime(value, '%Y-%m-%d').date()
+
+        except (TypeError, ValueError):
+
+            return None
+
+
+
+    def count_guiche_atendimentos(guiche, range_start, range_end):
+
+        if category_filter and category_filter in categories:
+
+            return cursor.execute(
+
+                "SELECT COUNT(*) FROM tickets WHERE guiche = ? AND category = ? AND CONVERT(DATE, concluded_at) BETWEEN ? AND ?",
+
+                (guiche, category_filter, range_start, range_end)
+
+            ).fetchone()[0]
+
+
+
+        return cursor.execute(
+
+            "SELECT COUNT(*) FROM tickets WHERE guiche = ? AND CONVERT(DATE, concluded_at) BETWEEN ? AND ?",
+
+            (guiche, range_start, range_end)
+
+        ).fetchone()[0]
+
+
+
+    range_start_date = parse_indicator_date(start_date)
+
+    range_end_date = parse_indicator_date(end_date)
+
+    guiche_3_transfer_date = parse_indicator_date(GUICHE_3_TRANSFER_DATE)
+
+    recruiter_ids = []
+
+    recruiter_labels = []
 
     recruiter_performance = []
 
     for recruiter in recruiters:
 
-        if category_filter and category_filter in categories:
+        guiche = str(recruiter[0]).strip() if recruiter[0] is not None else ''
 
-            if period:
+        if not guiche:
 
-                count = cursor.execute(
+            continue
 
-                    "SELECT COUNT(*) FROM tickets WHERE guiche = ? AND category = ? AND CONVERT(DATE, concluded_at) BETWEEN ? AND ?",
 
-                    (recruiter[0], category_filter, start_date, end_date)
 
-                ).fetchone()[0]
+        if guiche == '3' and range_start_date and range_end_date and guiche_3_transfer_date:
 
-            else:
+            if range_start_date < guiche_3_transfer_date:
 
-                count = cursor.execute(
+                previous_start = range_start_date
 
-                    "SELECT COUNT(*) FROM tickets WHERE guiche = ? AND category = ? AND CONVERT(DATE, concluded_at) = ?",
+                previous_end = min(range_end_date, guiche_3_transfer_date - timedelta(days=1))
 
-                    (recruiter[0], category_filter, date)
+                if previous_start <= previous_end:
 
-                ).fetchone()[0]
+                    recruiter_ids.append(guiche)
 
-        else:
+                    recruiter_labels.append(GUICHE_3_PREVIOUS_OWNER)
 
-            if period:
+                    recruiter_performance.append(
 
-                count = cursor.execute(
+                        count_guiche_atendimentos(
 
-                    "SELECT COUNT(*) FROM tickets WHERE guiche = ? AND CONVERT(DATE, concluded_at) BETWEEN ? AND ?",
+                            guiche,
 
-                    (recruiter[0], start_date, end_date)
+                            previous_start.strftime('%Y-%m-%d'),
 
-                ).fetchone()[0]
+                            previous_end.strftime('%Y-%m-%d')
 
-            else:
+                        )
 
-                count = cursor.execute(
+                    )
 
-                    "SELECT COUNT(*) FROM tickets WHERE guiche = ? AND CONVERT(DATE, concluded_at) = ?",
 
-                    (recruiter[0], date)
 
-                ).fetchone()[0]
+            if range_end_date >= guiche_3_transfer_date:
 
-        recruiter_performance.append(count)
+                current_start = max(range_start_date, guiche_3_transfer_date)
+
+                current_end = range_end_date
+
+                if current_start <= current_end:
+
+                    recruiter_ids.append(guiche)
+
+                    recruiter_labels.append(GUICHE_3_CURRENT_OWNER)
+
+                    recruiter_performance.append(
+
+                        count_guiche_atendimentos(
+
+                            guiche,
+
+                            current_start.strftime('%Y-%m-%d'),
+
+                            current_end.strftime('%Y-%m-%d')
+
+                        )
+
+                    )
+
+            continue
+
+
+
+        recruiter_ids.append(guiche)
+
+        recruiter_labels.append(None)
+
+        recruiter_performance.append(count_guiche_atendimentos(guiche, start_date, end_date))
 
 
 
@@ -9334,7 +9525,9 @@ def get_indicators():
 
         'ticketsCompleted': tickets_completed,
 
-        'recruiters': [r[0] for r in recruiters],
+        'recruiters': recruiter_ids,
+
+        'recruiterLabels': recruiter_labels,
 
         'recruiterPerformance': recruiter_performance,
 
@@ -9683,7 +9876,7 @@ def save_registration_form_from_ticket(ticket):
 
         values = list(form_data.values())
 
-        
+
 
         cursor.execute(f'''
 
@@ -9717,7 +9910,7 @@ def conclude_ticket(id):
 
         cursor.execute('''
 
-            SELECT id, ticket_number, name, category, cpf, guiche, created_at, called_at 
+            SELECT id, ticket_number, name, category, cpf, guiche, created_at, called_at
 
             FROM tickets WHERE id = ?
 
@@ -9769,7 +9962,7 @@ def conclude_ticket(id):
 
             cursor.execute('''
 
-                SELECT id FROM registration_form 
+                SELECT id FROM registration_form
 
                 WHERE REPLACE(REPLACE(cpf, '.', ''), '-', '') = ?
 
@@ -9793,7 +9986,13 @@ def conclude_ticket(id):
 
             else:
 
-            
+                if recrutador_bloqueado_para_nova_ficha():
+
+                    db.rollback()
+
+                    return jsonify(success=False, message=resposta_recrutador_bloqueado_nova_ficha()), 403
+
+
 
 
 
@@ -9909,11 +10108,11 @@ def sistema_rs():
 
 
 
-    return render_template('sistema_rs.html', 
+    return render_template('sistema_rs.html',
 
-                           admission_candidates=admission_candidates, 
+                           admission_candidates=admission_candidates,
 
-                           dismissal_candidates=dismissal_candidates, 
+                           dismissal_candidates=dismissal_candidates,
 
                            interview_candidates=interview_candidates)
 
@@ -9943,19 +10142,19 @@ def gestao_pessoas():
 
         query = '''
 
-            SELECT *, 
+            SELECT *,
 
-                   CASE 
+                   CASE
 
-                       WHEN CONVERT(DATE, created_at) <= ? AND status != 'CONCLUIDO' THEN 1 
+                       WHEN CONVERT(DATE, created_at) <= ? AND status != 'CONCLUIDO' THEN 1
 
-                       ELSE 0 
+                       ELSE 0
 
-                   END AS show_conclude_button 
+                   END AS show_conclude_button
 
-            FROM tickets 
+            FROM tickets
 
-            WHERE category = ? AND status != ? 
+            WHERE category = ? AND status != ?
 
         '''
 
@@ -10023,7 +10222,7 @@ def conclude_ticket_inline(id):
 
     concluded_at = datetime.now(BRASILIA_TZ).strftime('%Y-%m-%d %H:%M:%S')
 
-    cursor.execute('UPDATE tickets SET status = ?, concluded_at = ? WHERE id = ?', 
+    cursor.execute('UPDATE tickets SET status = ?, concluded_at = ? WHERE id = ?',
 
                    ('CONCLUIDO', concluded_at, id))
 
@@ -10358,7 +10557,7 @@ def get_registration_data():
 
         cpf = row[1]
 
-        data_nasc = format_date(row[2]) 
+        data_nasc = format_date(row[2])
 
         data.append({
 
@@ -10603,13 +10802,13 @@ def get_data_nasc(cpf):
 
     cursor = db.cursor()
 
-    
+
 
     cursor.execute("SELECT data_nasc FROM registration_form WHERE cpf = ?", (cpf,))
 
     candidato = cursor.fetchone()
 
-    
+
 
     cursor.close()
 
@@ -10623,7 +10822,7 @@ def get_data_nasc(cpf):
 
         return jsonify({'data_nasc': data_nasc})
 
-    
+
 
     return jsonify({'error': 'Candidato não encontrado'}), 404
 @app.route('/view_registration/<cpf>')
@@ -10642,7 +10841,7 @@ def view_registration(cpf):
 
     form_data = cursor.fetchone()
 
-    
+
 
     if form_data:
 
@@ -10724,7 +10923,7 @@ def view_registration(cpf):
 
             }
 
-    
+
 
     cursor.close()
 
@@ -10878,6 +11077,16 @@ def view_form(cpf):
 
     if request.method == 'POST':
 
+        if not form and recrutador_bloqueado_para_nova_ficha():
+
+            flash(resposta_recrutador_bloqueado_nova_ficha(), 'danger')
+
+            cursor.close()
+
+            db.close()
+
+            return redirect(url_for('banco_rs'))
+
         # Atualiza `form_data` com dados do formulário enviado
 
         form_data.update(request.form.to_dict())
@@ -10976,7 +11185,7 @@ def get_candidate_by_cpf(cpf):
 
         result = cursor.fetchone()
 
-        
+
 
         if result:
 
@@ -11022,13 +11231,13 @@ def modal_view(cpf):
 
     return render_template(
 
-        'view_registration.html', 
+        'view_registration.html',
 
-        form_data=form_data, 
+        form_data=form_data,
 
-        situacao=form_data.get('situacao'), 
+        situacao=form_data.get('situacao'),
 
-        current_date=current_date, 
+        current_date=current_date,
 
         cpf=cpf
 
@@ -11041,7 +11250,7 @@ def update_form(cpf):
 
     cursor = None
 
-    
+
 
     try:
 
@@ -11049,7 +11258,7 @@ def update_form(cpf):
 
         cursor = db.cursor()
 
-        
+
 
         # Busca o formulário com base no CPF
 
@@ -11057,7 +11266,7 @@ def update_form(cpf):
 
         form = cursor.fetchone()
 
-        
+
 
         if not form:
 
@@ -11065,37 +11274,37 @@ def update_form(cpf):
 
             return redirect(url_for('view_form', cpf=cpf))
 
-        
+
 
         # Obtém os nomes das colunas da tabela
 
         column_names = [column[0] for column in cursor.description]
 
-        
+
 
         # Mapeia os resultados para um dicionário
 
         form = dict(zip(column_names, form))
 
-        
+
 
         if request.method == 'POST':
 
             form_data = request.form.to_dict()
 
-            
+
 
             # Adiciona timestamp de atualização
 
             form_data['last_updated'] = datetime.now().strftime('%Y-%m-%d %H:%M:%S')
 
-            
+
 
             # Obtém valores específicos
 
             admitido = request.form.get('admitido', 'Não')
 
-            
+
 
             # Captura os campos de lista e junta-os em strings
 
@@ -11115,7 +11324,7 @@ def update_form(cpf):
 
                     form_data[campo] = ''
 
-            
+
 
             # Trata o campo de número de filhos
 
@@ -11131,7 +11340,7 @@ def update_form(cpf):
 
             form_data['numero_filhos'] = str(numero_filhos)
 
-            
+
 
             # Trata dados de filhos
 
@@ -11145,13 +11354,13 @@ def update_form(cpf):
 
                 form_data[idade_filho_key] = str(idade_filho).strip() if idade_filho else ''
 
-            
+
 
             # Determina a situação baseada nas regras de negócio
 
             form_data['situacao'] = determinar_situacao(form_data)
 
-            
+
 
             # Salvar o currículo, se houver
 
@@ -11181,7 +11390,7 @@ def update_form(cpf):
 
                     # Continua mesmo se falhar
 
-            
+
 
             # Verifica as colunas existentes na tabela
 
@@ -11189,7 +11398,7 @@ def update_form(cpf):
 
             valid_columns = [row[0] for row in cursor.fetchall()]
 
-            
+
 
             # Filtra para incluir apenas colunas válidas
 
@@ -11213,13 +11422,13 @@ def update_form(cpf):
 
                         form_data_filtered[k] = str(v)
 
-            
+
 
             # Logs para depuração
 
             print(f"Dados recebidos para atualização: {cpf}")
 
-            
+
 
             # Se não houver dados para atualizar, retorne um erro
 
@@ -11227,7 +11436,7 @@ def update_form(cpf):
 
                 return jsonify({"success": False, "message": "Nenhum dado válido para atualizar"}), 400
 
-            
+
 
             # Prepara a query de atualização
 
@@ -11235,7 +11444,7 @@ def update_form(cpf):
 
             update_values = []
 
-            
+
 
             for key, value in form_data_filtered.items():
 
@@ -11249,25 +11458,25 @@ def update_form(cpf):
 
                     value = str(value)
 
-                
+
 
                 update_fields.append(f"{key} = ?")
 
                 update_values.append(value)
 
-                
+
 
             # Adiciona o CPF como condição WHERE
 
             update_values.append(cpf)
 
-            
+
 
             # Query de atualização completa
 
             update_query = f"""
 
-                UPDATE registration_form 
+                UPDATE registration_form
 
                 SET {", ".join(update_fields)}
 
@@ -11275,7 +11484,7 @@ def update_form(cpf):
 
             """
 
-            
+
 
             # Log da query para depuração
 
@@ -11283,11 +11492,11 @@ def update_form(cpf):
 
             print(f"Valores para atualização: {update_values}")
 
-            
+
 
             cursor.execute(update_query, update_values)
 
-            
+
 
             # Verifica se a atualização foi bem-sucedida
 
@@ -11295,7 +11504,7 @@ def update_form(cpf):
 
                 print(f"Nenhuma linha foi atualizada para o CPF: {cpf}")
 
-                
+
 
             # Confirmar o valor atualizado no banco
 
@@ -11311,7 +11520,7 @@ def update_form(cpf):
 
                 print(f"Registro não encontrado após atualização para CPF: {cpf}")
 
-            
+
 
             # Registra o sucesso da operação
 
@@ -11323,7 +11532,7 @@ def update_form(cpf):
 
                 print(f"Erro ao salvar log em arquivo: {str(log_error)}")
 
-            
+
 
             # Se admitido = "Sim", duplicar o registro no banco de admitidos
 
@@ -11343,7 +11552,7 @@ def update_form(cpf):
 
                         admitido_existente = cursor.fetchone()
 
-                        
+
 
                         if not admitido_existente:
 
@@ -11353,7 +11562,7 @@ def update_form(cpf):
 
                             novo_id_admitidos = cursor.fetchone()[0]
 
-                            
+
 
                             cursor.execute('''
 
@@ -11369,7 +11578,7 @@ def update_form(cpf):
 
                         # Continue mesmo se esta parte falhar
 
-            
+
 
             # LOG DE SUCESSO NO BANCO
 
@@ -11381,13 +11590,13 @@ def update_form(cpf):
 
             ''', (cpf, "SUCESSO", "Formulário atualizado com sucesso!"))
 
-            
+
 
             db.commit()
 
             return jsonify({"success": True, "message": "Formulário atualizado com sucesso!"})
 
-        
+
 
     except Exception as e:
 
@@ -11401,13 +11610,13 @@ def update_form(cpf):
 
                 print(f"Erro ao fazer rollback: {str(rollback_error)}")
 
-                
+
 
         erro_msg = str(e)
 
         print(f"Erro ao atualizar o formulário: {erro_msg}")
 
-        
+
 
         # Captura detalhes técnicos adicionais para depuração
 
@@ -11417,7 +11626,7 @@ def update_form(cpf):
 
         print(f"Traceback completo: {traceback_str}")
 
-        
+
 
         # LOG DE ERRO NO BANCO
 
@@ -11439,11 +11648,11 @@ def update_form(cpf):
 
             print(f"Erro ao registrar erro no banco: {str(log_error)}")
 
-        
+
 
         return jsonify({"success": False, "message": "Erro ao atualizar o formulário!", "error": erro_msg}), 400
 
-        
+
 
     finally:
 
@@ -11471,7 +11680,7 @@ def get_registration(cpf):
 
         row = cursor.fetchone()
 
-        
+
 
         # Verifica se o candidato foi encontrado
 
@@ -11479,7 +11688,7 @@ def get_registration(cpf):
 
             return jsonify({"error": "Candidato não encontrado"}), 404
 
-        
+
 
         # Converte os resultados para um dicionário
 
@@ -11487,7 +11696,7 @@ def get_registration(cpf):
 
         candidato = dict(zip(columns, row))
 
-        
+
 
         return jsonify(candidato)
 
@@ -11515,7 +11724,7 @@ def update_registration():
 
     cursor = None
 
-    
+
 
     try:
 
@@ -11523,7 +11732,7 @@ def update_registration():
 
         cursor = db.cursor()
 
-        
+
 
         # Obter os dados do formulário
 
@@ -11541,7 +11750,7 @@ def update_registration():
 
         observacoes = request.form.get('observacoes', '').upper().strip()
 
-        
+
 
         # Verificar se o CPF existe
 
@@ -11553,7 +11762,7 @@ def update_registration():
 
             return redirect(url_for('banco_rs'))
 
-        
+
 
         # Preparar a query de atualização
 
@@ -11561,7 +11770,7 @@ def update_registration():
 
             UPDATE dbo.registration_form
 
-            SET nome_completo = ?, telefone = ?, endereco = ?, bairro = ?, cidade = ?, 
+            SET nome_completo = ?, telefone = ?, endereco = ?, bairro = ?, cidade = ?,
 
                 observacoes = ?, last_updated = CURRENT_TIMESTAMP
 
@@ -11569,13 +11778,13 @@ def update_registration():
 
         """
 
-        
+
 
         # Executar a query
 
         cursor.execute(update_query, (nome_completo, telefone, endereco, bairro, cidade, observacoes, cpf))
 
-        
+
 
         # Verificar se houve atualização
 
@@ -11591,7 +11800,7 @@ def update_registration():
 
             flash('Registro atualizado com sucesso!', 'success')
 
-            
+
 
             # Registrar o log de atualização
 
@@ -11609,7 +11818,7 @@ def update_registration():
 
                 print(f"Erro ao registrar log: {str(log_error)}")
 
-                
+
 
         # Confirmar as alterações
 
@@ -11617,7 +11826,7 @@ def update_registration():
 
         return redirect(url_for('banco_rs'))
 
-        
+
 
     except Exception as e:
 
@@ -11627,7 +11836,7 @@ def update_registration():
 
         print(f"Erro em update_registration: {erro_msg}")
 
-        
+
 
         import traceback
 
@@ -11635,7 +11844,7 @@ def update_registration():
 
         print(f"Traceback completo: {traceback_str}")
 
-        
+
 
         # Fazer rollback se necessário
 
@@ -11649,7 +11858,7 @@ def update_registration():
 
                 print(f"Erro ao fazer rollback: {str(rollback_error)}")
 
-                
+
 
         # Tentar registrar erro no banco
 
@@ -11671,13 +11880,13 @@ def update_registration():
 
             print(f"Erro ao registrar log de erro: {str(log_error)}")
 
-            
+
 
         flash(f'Erro ao atualizar registro: {erro_msg}', 'danger')
 
         return redirect(url_for('banco_rs'))
 
-        
+
 
     finally:
 
@@ -11698,7 +11907,7 @@ def auto_save_form(cpf):
 
     record_id = None  # Variável definida aqui para evitar o erro
 
-    
+
 
     try:
 
@@ -11710,13 +11919,13 @@ def auto_save_form(cpf):
 
         print(f"[AUTO-SAVE] Dados recebidos: {request.form}")
 
-        
+
 
         db = get_sql_server_connection()
 
         cursor = db.cursor()
 
-        
+
 
         # Verifica se o CPF existe
 
@@ -11724,13 +11933,17 @@ def auto_save_form(cpf):
 
         result = cursor.fetchone()
 
-        
+
 
         if not result:
 
+            if recrutador_bloqueado_para_nova_ficha():
+
+                return jsonify({"success": False, "message": resposta_recrutador_bloqueado_nova_ficha()}), 403
+
             print(f"[AUTO-SAVE] CPF {cpf} não encontrado no banco de dados. Criando novo registro.")
 
-            
+
 
             # Obter as colunas existentes na tabela
 
@@ -11738,13 +11951,13 @@ def auto_save_form(cpf):
 
             valid_columns = [row[0] for row in cursor.fetchall()]
 
-            
+
 
             # Capturar os dados básicos para criação do registro
 
             current_time = datetime.now().strftime('%Y-%m-%d %H:%M:%S')
 
-            
+
 
             # Dados iniciais obrigatórios
 
@@ -11762,13 +11975,13 @@ def auto_save_form(cpf):
 
             }
 
-            
+
 
             # Pegar dados do formulário em submission
 
             form_data = request.form.to_dict()
 
-            
+
 
             # Combinar com os dados base
 
@@ -11816,7 +12029,7 @@ def auto_save_form(cpf):
 
             valid_data = {k: v for k, v in complete_data.items() if k in valid_columns}
 
-            
+
 
             # Preparar a query de inserção
 
@@ -11826,13 +12039,13 @@ def auto_save_form(cpf):
 
             values = list(valid_data.values())
 
-            
+
 
             # Executar a inserção
 
             cursor.execute(f"INSERT INTO registration_form ({columns}) VALUES ({placeholders})", values)
 
-            
+
 
             # Verificar se foi inserido corretamente
 
@@ -11846,13 +12059,13 @@ def auto_save_form(cpf):
 
                 print(f"[AUTO-SAVE] Registro criado com sucesso para CPF {cpf}")
 
-                
+
 
             # Commit da transação
 
             db.commit()
 
-            
+
 
             # Registrar log de criação
 
@@ -11878,11 +12091,11 @@ def auto_save_form(cpf):
 
             print(f"[AUTO-SAVE] Registro encontrado com ID: {record_id}")
 
-            
+
 
         # A partir daqui, o código continua normalmente para atualizar o registro
 
-        
+
 
         # Obter as colunas existentes na tabela
 
@@ -11892,7 +12105,7 @@ def auto_save_form(cpf):
 
         print(f"[AUTO-SAVE] Colunas válidas: {valid_columns}")
 
-        
+
 
         # Processar os dados do formulário - usando MultiDict para capturar múltiplos valores
 
@@ -11962,19 +12175,19 @@ def auto_save_form(cpf):
 
         # Filtrar para incluir apenas colunas existentes na tabela
 
-        form_data_filtered = {k: (v if v is not None else '') 
+        form_data_filtered = {k: (v if v is not None else '')
 
-                           for k, v in processed_data.items() 
+                           for k, v in processed_data.items()
 
                            if k in valid_columns}
 
-        
+
 
         print(f"[AUTO-SAVE] Dados filtrados: {len(form_data_filtered)} campos válidos")
 
         print(f"[AUTO-SAVE] Campos que serão atualizados: {list(form_data_filtered.keys())}")
 
-        
+
 
         # Se não há dados para atualizar, retorne sucesso vazio
 
@@ -11984,13 +12197,13 @@ def auto_save_form(cpf):
 
             return jsonify(success=True, message="Nenhum dado para atualizar"), 200
 
-        
+
 
         # Adicionar o timestamp de atualização
 
         form_data_filtered['last_updated'] = datetime.now().strftime('%Y-%m-%d %H:%M:%S')
 
-        
+
 
         # Preparar query de atualização
 
@@ -11998,7 +12211,7 @@ def auto_save_form(cpf):
 
         update_values = []
 
-        
+
 
         for key, value in form_data_filtered.items():
 
@@ -12006,13 +12219,13 @@ def auto_save_form(cpf):
 
             update_values.append(value)
 
-        
+
 
         # Adicionar CPF como condição WHERE
 
         update_values.append(cpf)
 
-        
+
 
         # Query final
 
@@ -12020,13 +12233,13 @@ def auto_save_form(cpf):
 
         print(f"[AUTO-SAVE] Query de atualização: {update_query}")
 
-        
+
 
         # Executar a query
 
         cursor.execute(update_query, update_values)
 
-        
+
 
         # Verifica se teve efeito
 
@@ -12042,7 +12255,7 @@ def auto_save_form(cpf):
 
             cursor.execute(update_query_by_id, update_values)
 
-            
+
 
             if cursor.rowcount == 0:
 
@@ -12058,13 +12271,13 @@ def auto_save_form(cpf):
 
             print(f"[AUTO-SAVE] Registro atualizado com sucesso para CPF {cpf}")
 
-        
+
 
         # Commit das alterações
 
         db.commit()
 
-        
+
 
         # Tenta registrar o log de salvamento automático
 
@@ -12086,7 +12299,7 @@ def auto_save_form(cpf):
 
             print(f"[AUTO-SAVE] Erro ao registrar log de auto-save: {str(log_error)}")
 
-        
+
 
         # Backup local dos dados em caso de falha futura
 
@@ -12098,19 +12311,19 @@ def auto_save_form(cpf):
 
                 os.makedirs(error_dir)
 
-                
+
 
             timestamp = datetime.now().strftime('%Y%m%d_%H%M%S')
 
             filename = f"{cpf}_{timestamp}.json"
 
-            
+
 
             with open(os.path.join(error_dir, filename), 'w', encoding='utf-8') as f:
 
                 json.dump(form_data, f, ensure_ascii=False, indent=4)
 
-                
+
 
             print(f"[AUTO-SAVE] Backup local salvo em {filename}")
 
@@ -12118,7 +12331,7 @@ def auto_save_form(cpf):
 
             print(f"[AUTO-SAVE] Erro ao salvar backup local: {str(backup_error)}")
 
-        
+
 
         return jsonify(success=True, situacao=situacao_atualizada), 200
 
@@ -12132,7 +12345,7 @@ def auto_save_form(cpf):
 
         print(f"[AUTO-SAVE] Erro em auto_save_form: {erro_msg}")
 
-        
+
 
         import traceback
 
@@ -12140,7 +12353,7 @@ def auto_save_form(cpf):
 
         print(f"[AUTO-SAVE] Traceback completo: {traceback_str}")
 
-        
+
 
         # Fazer rollback se necessário
 
@@ -12154,7 +12367,7 @@ def auto_save_form(cpf):
 
                 print(f"[AUTO-SAVE] Erro ao fazer rollback: {str(rollback_error)}")
 
-        
+
 
         # Tentar registrar o erro no banco
 
@@ -12178,7 +12391,7 @@ def auto_save_form(cpf):
 
             print(f"[AUTO-SAVE] Erro ao registrar log de erro: {str(log_error)}")
 
-        
+
 
         # Tenta salvar os dados de erro para recuperação posterior
 
@@ -12190,13 +12403,13 @@ def auto_save_form(cpf):
 
                 os.makedirs(error_dir)
 
-                
+
 
             timestamp = datetime.now().strftime('%Y%m%d_%H%M%S')
 
             filename = f"{cpf}_erro_{timestamp}.json"
 
-            
+
 
             with open(os.path.join(error_dir, filename), 'w', encoding='utf-8') as f:
 
@@ -12216,7 +12429,7 @@ def auto_save_form(cpf):
 
                 json.dump(erro_data, f, ensure_ascii=False, indent=4)
 
-                
+
 
             print(f"[AUTO-SAVE] Dados de erro salvos para recuperação futura em {filename}")
 
@@ -12224,7 +12437,7 @@ def auto_save_form(cpf):
 
             print(f"[AUTO-SAVE] Erro ao salvar dados para recuperação: {str(e)}")
 
-        
+
 
         return jsonify(success=False, message=f"Erro: {str(e)}"), 500
 
@@ -12274,7 +12487,7 @@ def set_recruiter():
 
     cursor = db.cursor()
 
-    
+
 
     try:
 
@@ -12288,7 +12501,7 @@ def set_recruiter():
 
         db.close()
 
-        
+
 
         # Se for uma requisição AJAX, retornar JSON
 
@@ -12296,7 +12509,7 @@ def set_recruiter():
 
             return jsonify(success=True, message='Recrutador definido com sucesso!', recrutador=recrutador)
 
-        
+
 
         # Caso contrário, redirecionar com mensagem flash
 
@@ -12312,13 +12525,13 @@ def set_recruiter():
 
         db.close()
 
-        
+
 
         # Log do erro para o console do servidor
 
         print(f"Erro ao definir recrutador para CPF {cpf}: {str(e)}")
 
-        
+
 
         # Se for uma requisição AJAX, retornar JSON
 
@@ -12326,7 +12539,7 @@ def set_recruiter():
 
             return jsonify(success=False, message=f'Erro ao definir recrutador: {str(e)}'), 500
 
-        
+
 
         # Caso contrário, redirecionar com mensagem flash
 
@@ -12398,6 +12611,14 @@ def create_ficha_manual():
 
 
         # Obtenha todas as colunas válidas da tabela
+
+        if recrutador_bloqueado_para_nova_ficha():
+
+            flash(resposta_recrutador_bloqueado_nova_ficha(), 'danger')
+
+            return redirect(url_for('banco_rs'))
+
+
 
         cursor.execute('SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME = ?', ('registration_form',))
 
@@ -12817,7 +13038,7 @@ def admin_report():
 
 
 
-        return render_template('admin_report.html', 
+        return render_template('admin_report.html',
 
                                total_interviews=total_interviews,
 
@@ -12855,13 +13076,13 @@ def _processar_arquivo_erro(filepath):
 
             error_data = json.load(f)
 
-            
+
 
         cpf = error_data.get('cpf')
 
         dados_form = error_data.get('dados_formulario', {})
 
-        
+
 
         # Verificar se já existe no banco
 
@@ -12869,7 +13090,7 @@ def _processar_arquivo_erro(filepath):
 
         cursor = db.cursor()
 
-        
+
 
         try:
 
@@ -12877,7 +13098,7 @@ def _processar_arquivo_erro(filepath):
 
             existing = cursor.fetchone()
 
-            
+
 
             if existing:
 
@@ -12887,7 +13108,7 @@ def _processar_arquivo_erro(filepath):
 
                 return {'success': True, 'cpf': cpf, 'message': 'Registro já existe no banco'}
 
-                
+
 
             # Prepara para inserção no banco
 
@@ -12899,7 +13120,7 @@ def _processar_arquivo_erro(filepath):
 
                     dados_form.pop(field)
 
-                    
+
 
             # Obter colunas válidas
 
@@ -12907,13 +13128,13 @@ def _processar_arquivo_erro(filepath):
 
             valid_columns = [row[0] for row in cursor.fetchall()]
 
-            
+
 
             # Filtrar para colunas válidas
 
             dados_filtered = {k: v for k, v in dados_form.items() if k in valid_columns}
 
-            
+
 
             # Preparar query
 
@@ -12923,7 +13144,7 @@ def _processar_arquivo_erro(filepath):
 
             values = [dados_filtered[col] for col in columns]
 
-            
+
 
             # Inserir no banco
 
@@ -12935,7 +13156,7 @@ def _processar_arquivo_erro(filepath):
 
             ''', values)
 
-            
+
 
             # Registrar no log
 
@@ -12947,21 +13168,21 @@ def _processar_arquivo_erro(filepath):
 
             ''', (cpf, "RECUPERAÇÃO", f"Registro recuperado de arquivo de erro {os.path.basename(filepath)}"))
 
-            
+
 
             db.commit()
 
-            
+
 
             # Marcar arquivo como processado
 
             os.rename(filepath, filepath + '.processed')
 
-            
+
 
             return {'success': True, 'cpf': cpf, 'message': 'Registro recuperado com sucesso'}
 
-            
+
 
         except Exception as db_error:
 
@@ -12969,7 +13190,7 @@ def _processar_arquivo_erro(filepath):
 
             return {'success': False, 'cpf': cpf, 'message': f"Erro ao processar: {str(db_error)}"}
 
-            
+
 
         finally:
 
@@ -12977,7 +13198,7 @@ def _processar_arquivo_erro(filepath):
 
             db.close()
 
-            
+
 
     except Exception as e:
 
@@ -12995,11 +13216,11 @@ def _processar_arquivo_backup(filepath):
 
             backup_data = json.load(f)
 
-            
+
 
         cpf = backup_data.get('cpf')
 
-        
+
 
         # Se não tiver CPF, não é possível processar
 
@@ -13007,7 +13228,7 @@ def _processar_arquivo_backup(filepath):
 
             return {'success': False, 'cpf': 'Desconhecido', 'message': 'CPF não encontrado no arquivo de backup'}
 
-        
+
 
         # Verificar se já existe no banco
 
@@ -13015,7 +13236,7 @@ def _processar_arquivo_backup(filepath):
 
         cursor = db.cursor()
 
-        
+
 
         try:
 
@@ -13023,7 +13244,7 @@ def _processar_arquivo_backup(filepath):
 
             existing = cursor.fetchone()
 
-            
+
 
             if existing:
 
@@ -13033,7 +13254,7 @@ def _processar_arquivo_backup(filepath):
 
                 return {'success': True, 'cpf': cpf, 'message': 'Registro já existe no banco'}
 
-                
+
 
             # Prepara para inserção no banco
 
@@ -13045,7 +13266,7 @@ def _processar_arquivo_backup(filepath):
 
                     backup_data.pop(field)
 
-                    
+
 
             # Obter colunas válidas
 
@@ -13053,13 +13274,13 @@ def _processar_arquivo_backup(filepath):
 
             valid_columns = [row[0] for row in cursor.fetchall()]
 
-            
+
 
             # Filtrar para colunas válidas
 
             dados_filtered = {k: v for k, v in backup_data.items() if k in valid_columns}
 
-            
+
 
             # Preparar query
 
@@ -13069,7 +13290,7 @@ def _processar_arquivo_backup(filepath):
 
             values = [dados_filtered[col] for col in columns]
 
-            
+
 
             # Inserir no banco
 
@@ -13081,7 +13302,7 @@ def _processar_arquivo_backup(filepath):
 
             ''', values)
 
-            
+
 
             # Registrar no log
 
@@ -13093,21 +13314,21 @@ def _processar_arquivo_backup(filepath):
 
             ''', (cpf, "RECUPERAÇÃO", f"Registro recuperado de arquivo de backup {os.path.basename(filepath)}"))
 
-            
+
 
             db.commit()
 
-            
+
 
             # Marcar arquivo como processado
 
             os.rename(filepath, filepath + '.processed')
 
-            
+
 
             return {'success': True, 'cpf': cpf, 'message': 'Backup recuperado com sucesso'}
 
-            
+
 
         except Exception as db_error:
 
@@ -13115,7 +13336,7 @@ def _processar_arquivo_backup(filepath):
 
             return {'success': False, 'cpf': cpf, 'message': f"Erro ao processar: {str(db_error)}"}
 
-            
+
 
         finally:
 
@@ -13123,7 +13344,7 @@ def _processar_arquivo_backup(filepath):
 
             db.close()
 
-            
+
 
     except Exception as e:
 
@@ -13150,7 +13371,7 @@ def admin_recovery():
 
     backup_dir = os.path.join('static', 'backups')
 
-    
+
 
     # Garante que os diretórios existem
 
@@ -13162,7 +13383,7 @@ def admin_recovery():
 
         os.makedirs(backup_dir)
 
-    
+
 
     # Recuperar arquivos de erro e backup
 
@@ -13170,7 +13391,7 @@ def admin_recovery():
 
     backup_files = []
 
-    
+
 
     # Lista os arquivos de erro
 
@@ -13214,7 +13435,7 @@ def admin_recovery():
 
                 })
 
-    
+
 
     # Lista os arquivos de backup
 
@@ -13240,7 +13461,7 @@ def admin_recovery():
 
                 })
 
-    
+
 
     # Processa a tentativa de recuperação se for uma solicitação POST
 
@@ -13250,7 +13471,7 @@ def admin_recovery():
 
         file_to_process = request.form.get('file')
 
-        
+
 
         if action == 'recover_error':
 
@@ -13264,7 +13485,7 @@ def admin_recovery():
 
                 flash(f"Falha ao recuperar registro: {result.get('message')}", 'danger')
 
-                
+
 
         elif action == 'recover_backup':
 
@@ -13278,7 +13499,7 @@ def admin_recovery():
 
                 flash(f"Falha ao recuperar backup: {result.get('message')}", 'danger')
 
-                
+
 
         elif action == 'recover_all':
 
@@ -13286,7 +13507,7 @@ def admin_recovery():
 
             total_failure = 0
 
-            
+
 
             # Processa todos os arquivos de erro
 
@@ -13302,7 +13523,7 @@ def admin_recovery():
 
                     total_failure += 1
 
-                    
+
 
             # Processa todos os arquivos de backup que não foram processados nos erros
 
@@ -13322,7 +13543,7 @@ def admin_recovery():
 
                         total_failure += 1
 
-                        
+
 
             if total_success > 0:
 
@@ -13332,13 +13553,13 @@ def admin_recovery():
 
                 flash(f"Falha na recuperação em massa. {total_failure} operações falharam.", 'danger')
 
-                
+
 
         # Redireciona para atualizar a lista após o processamento
 
         return redirect(url_for('admin_recovery'))
 
-    
+
 
     return render_template('admin_recovery.html', error_files=error_files, backup_files=backup_files)
 
@@ -13366,7 +13587,7 @@ def sync_local_backup():
 
             return jsonify(success=False, message="Dados incompletos"), 400
 
-            
+
 
         cpf = data['cpf']
 
@@ -13374,7 +13595,7 @@ def sync_local_backup():
 
         timestamp = data.get('timestamp', datetime.now().isoformat())
 
-        
+
 
         # Criar diretório de backups se não existir
 
@@ -13384,7 +13605,7 @@ def sync_local_backup():
 
             os.makedirs(backup_dir)
 
-            
+
 
         # Salvar o backup no servidor com timestamp
 
@@ -13392,7 +13613,7 @@ def sync_local_backup():
 
         filepath = os.path.join(backup_dir, filename)
 
-        
+
 
         with open(filepath, 'w', encoding='utf-8') as f:
 
@@ -13410,7 +13631,7 @@ def sync_local_backup():
 
             }, f, ensure_ascii=False, indent=4)
 
-            
+
 
         # Registrar em log
 
@@ -13438,11 +13659,11 @@ def sync_local_backup():
 
             print(f"Erro ao registrar log de sincronização: {str(log_error)}")
 
-            
+
 
         return jsonify(success=True, message="Backup sincronizado com sucesso"), 200
 
-        
+
 
     except Exception as e:
 
@@ -13450,7 +13671,7 @@ def sync_local_backup():
 
         return jsonify(success=False, message=f"Erro: {str(e)}"), 500
 
-        
+
 
 @app.route('/admin/backups', methods=['GET', 'POST'])
 
@@ -13474,7 +13695,7 @@ def admin_backups():
 
         os.makedirs(backup_dir)
 
-    
+
 
     # Listar todos os arquivos de backup
 
@@ -13500,7 +13721,7 @@ def admin_backups():
 
                         timestamp = backup_data.get('timestamp', 'desconhecido')
 
-                        
+
 
                         # Formatar a data para exibição
 
@@ -13514,7 +13735,7 @@ def admin_backups():
 
                             formatted_date = timestamp
 
-                        
+
 
                         backup_files.append({
 
@@ -13556,13 +13777,13 @@ def admin_backups():
 
                 print(f"Erro ao processar arquivo de backup {filename}: {e}")
 
-    
+
 
     # Ordenar por data (mais recente primeiro)
 
     backup_files.sort(key=lambda x: x.get('timestamp', ''), reverse=True)
 
-    
+
 
     # Processar ações no POST
 
@@ -13572,7 +13793,7 @@ def admin_backups():
 
         selected_file = request.form.get('filename')
 
-        
+
 
         if action == 'restore' and selected_file:
 
@@ -13584,7 +13805,7 @@ def admin_backups():
 
                 result = _processar_arquivo_backup(filepath)
 
-                
+
 
                 if result.get('success'):
 
@@ -13598,7 +13819,7 @@ def admin_backups():
 
                 flash(f"Erro ao recuperar backup: {str(e)}", 'danger')
 
-        
+
 
         elif action == 'delete' and selected_file:
 
@@ -13616,13 +13837,13 @@ def admin_backups():
 
                 flash(f"Erro ao excluir backup: {str(e)}", 'danger')
 
-        
+
 
         # Redireciona para atualizar a lista
 
         return redirect(url_for('admin_backups'))
 
-    
+
 
     return render_template('admin_backups.html', backup_files=backup_files)
 
@@ -13640,7 +13861,7 @@ def upload_curriculo():
 
             return jsonify({'success': False, 'message': 'Nenhum arquivo enviado'})
 
-        
+
 
         file = request.files['curriculo']
 
@@ -13648,7 +13869,7 @@ def upload_curriculo():
 
             return jsonify({'success': False, 'message': 'Nenhum arquivo selecionado'})
 
-        
+
 
         if file:
 
@@ -13656,7 +13877,21 @@ def upload_curriculo():
 
             filename = secure_filename(file.filename)
 
-            
+            if not allowed_curriculo_file(filename):
+
+                return jsonify({'success': False, 'message': 'Tipo de arquivo nao suportado. Use PDF, DOC, DOCX, TXT, JPG, JPEG, PNG ou WEBP.'})
+
+            file.stream.seek(0, os.SEEK_END)
+
+            file_size = file.stream.tell()
+
+            file.stream.seek(0)
+
+            if file_size > MAX_CURRICULO_SIZE:
+
+                return jsonify({'success': False, 'message': 'Arquivo muito grande. Tamanho maximo: 10MB'})
+
+
 
             # Garante que o diretório de uploads existe
 
@@ -13668,7 +13903,7 @@ def upload_curriculo():
 
                 print(f"Diretório de uploads criado: {upload_dir}")
 
-            
+
 
             # Salva o arquivo na pasta de uploads
 
@@ -13676,7 +13911,7 @@ def upload_curriculo():
 
             file.save(file_path)
 
-            
+
 
             # Verifica se o arquivo foi salvo corretamente
 
@@ -13684,7 +13919,7 @@ def upload_curriculo():
 
                 print(f"Arquivo salvo com sucesso: {file_path}")
 
-                
+
 
                 # ATUALIZA O BANCO DE DADOS com o nome do arquivo
 
@@ -13692,7 +13927,7 @@ def upload_curriculo():
 
                 cpf = request.form.get('cpf')
 
-                
+
 
                 if cpf:
 
@@ -13702,13 +13937,13 @@ def upload_curriculo():
 
                         cursor = db.cursor()
 
-                        
+
 
                         # Atualiza o campo curriculo na tabela registration_form
 
                         cursor.execute('''
 
-                            UPDATE registration_form 
+                            UPDATE registration_form
 
                             SET curriculo = ?, last_updated = CURRENT_TIMESTAMP
 
@@ -13716,7 +13951,7 @@ def upload_curriculo():
 
                         ''', (filename, cpf))
 
-                        
+
 
                         # Verifica se a atualização foi bem-sucedida
 
@@ -13730,13 +13965,13 @@ def upload_curriculo():
 
                             print(f"Nenhum registro encontrado para CPF: {cpf}")
 
-                        
+
 
                         cursor.close()
 
                         db.close()
 
-                        
+
 
                     except Exception as db_error:
 
@@ -13744,15 +13979,17 @@ def upload_curriculo():
 
                         # Continua mesmo se falhar a atualização do banco
 
-                
+
 
                 return jsonify({
 
-                    'success': True, 
+                    'success': True,
 
                     'message': 'Currículo enviado com sucesso!',
 
-                    'filename': filename
+                    'filename': filename,
+
+                    'url': url_for('static', filename=f'uploads/{filename}')
 
                 })
 
@@ -13762,7 +13999,7 @@ def upload_curriculo():
 
                 return jsonify({'success': False, 'message': 'Erro ao salvar o arquivo'})
 
-            
+
 
     except Exception as e:
 
@@ -13792,7 +14029,7 @@ def get_recruiter():
 
     cursor = db.cursor()
 
-    
+
 
     try:
 
@@ -13806,7 +14043,7 @@ def get_recruiter():
 
         db.close()
 
-        
+
 
         if result and result[0]:
 
@@ -13860,7 +14097,7 @@ def send_to_dp(id):
 
                             cursor.execute('''
 
-                                UPDATE tickets 
+                                UPDATE tickets
 
                                 SET status = 'CHAMADO',
 
@@ -13916,7 +14153,7 @@ def send_to_dp(id):
 
                             return jsonify(success=True, message="Ticket enviado para o DP com sucesso")
 
-                
+
 
                         except Exception as e:
 
@@ -13925,7 +14162,7 @@ def send_to_dp(id):
                             return jsonify(success=False, message=f"Erro ao enviar ticket para o DP: {str(e)}"), 500
 
 
-                        
+
                         finally:
 
                             cursor.close()
@@ -13965,17 +14202,17 @@ def painel_dp():
 
         }
 
-        
+
 
         # Obter tickets pendentes (enviados para o DP mas ainda não iniciados)
 
         cursor.execute('''
 
-            SELECT * FROM tickets 
+            SELECT * FROM tickets
 
-            WHERE dp_status = 'No DP' 
+            WHERE dp_status = 'No DP'
 
-            AND CONVERT(DATE, dp_start_time) = ? 
+            AND CONVERT(DATE, dp_start_time) = ?
 
             ORDER BY dp_start_time
 
@@ -13985,17 +14222,17 @@ def painel_dp():
 
         dp_tickets_count['pending'] = len(pending_tickets)
 
-        
+
 
         # Obter tickets em processamento
 
         cursor.execute('''
 
-            SELECT * FROM tickets 
+            SELECT * FROM tickets
 
-            WHERE dp_status = 'Em Processamento' 
+            WHERE dp_status = 'Em Processamento'
 
-            AND CONVERT(DATE, dp_process_start_time) = ? 
+            AND CONVERT(DATE, dp_process_start_time) = ?
 
             ORDER BY dp_process_start_time
 
@@ -14005,17 +14242,17 @@ def painel_dp():
 
         dp_tickets_count['in_progress'] = len(in_progress_tickets)
 
-        
+
 
         # Obter tickets concluídos hoje
 
         cursor.execute('''
 
-            SELECT * FROM tickets 
+            SELECT * FROM tickets
 
-            WHERE dp_status = 'Concluído' 
+            WHERE dp_status = 'Concluído'
 
-            AND CONVERT(DATE, dp_completed_time) = ? 
+            AND CONVERT(DATE, dp_completed_time) = ?
 
             ORDER BY dp_completed_time DESC
 
@@ -14025,7 +14262,7 @@ def painel_dp():
 
         dp_tickets_count['completed'] = len(completed_tickets)
 
-        
+
 
         # Formatar os tickets para o template
 
@@ -14067,7 +14304,7 @@ def painel_dp():
 
             }
 
-        
+
 
         # Preparar dados para o template
 
@@ -14077,7 +14314,7 @@ def painel_dp():
 
         completed_tickets = [format_ticket(ticket) for ticket in completed_tickets]
 
-        
+
 
         return render_template(
 
@@ -14093,7 +14330,7 @@ def painel_dp():
 
         )
 
-    
+
 
     except Exception as e:
 
@@ -14101,7 +14338,7 @@ def painel_dp():
 
         return redirect(url_for('home'))
 
-    
+
 
     finally:
 
@@ -14129,7 +14366,7 @@ def start_dp_process(id):
 
     cursor = db.cursor()
 
-    
+
 
     try:
 
@@ -14139,13 +14376,13 @@ def start_dp_process(id):
 
         ticket = cursor.fetchone()
 
-        
+
 
         if not ticket:
 
             return jsonify(success=False, message="Ticket não encontrado"), 404
 
-        
+
 
         # Verificar se o ticket está no status correto
 
@@ -14153,19 +14390,19 @@ def start_dp_process(id):
 
             return jsonify(success=False, message="O ticket não está no status 'No DP'"), 400
 
-        
+
 
         # Atualizar o status do ticket para 'Em Processamento'
 
         process_start_time = datetime.now(BRASILIA_TZ).strftime('%Y-%m-%d %H:%M:%S')
 
-        
+
 
         cursor.execute('''
 
-            UPDATE tickets 
+            UPDATE tickets
 
-            SET dp_status = 'Em Processamento', 
+            SET dp_status = 'Em Processamento',
 
                 dp_process_start_time = ?,
 
@@ -14175,11 +14412,11 @@ def start_dp_process(id):
 
         ''', (process_start_time, current_user.name, id))
 
-        
+
 
         db.commit()
 
-        
+
 
         # Emitir evento para notificar em tempo real
 
@@ -14195,11 +14432,11 @@ def start_dp_process(id):
 
         }, namespace='/')
 
-        
+
 
         return jsonify(success=True, message="Processamento iniciado com sucesso")
 
-        
+
 
     except Exception as e:
 
@@ -14207,7 +14444,7 @@ def start_dp_process(id):
 
         return jsonify(success=False, message=f"Erro ao iniciar processamento: {str(e)}"), 500
 
-        
+
 
     finally:
 
@@ -14235,7 +14472,7 @@ def complete_dp_process(id):
 
     cursor = db.cursor()
 
-    
+
 
     try:
 
@@ -14245,13 +14482,13 @@ def complete_dp_process(id):
 
         ticket = cursor.fetchone()
 
-        
+
 
         if not ticket:
 
             return jsonify(success=False, message="Ticket não encontrado"), 404
 
-        
+
 
         # Verificar se o ticket está no status correto
 
@@ -14259,19 +14496,19 @@ def complete_dp_process(id):
 
             return jsonify(success=False, message="O ticket não está em processamento"), 400
 
-        
+
 
         # Atualizar o status do ticket para 'Concluído'
 
         completed_time = datetime.now(BRASILIA_TZ).strftime('%Y-%m-%d %H:%M:%S')
 
-        
+
 
         cursor.execute('''
 
-            UPDATE tickets 
+            UPDATE tickets
 
-            SET dp_status = 'Concluído', 
+            SET dp_status = 'Concluído',
 
                 dp_completed_time = ?,
 
@@ -14285,11 +14522,11 @@ def complete_dp_process(id):
 
         ''', (completed_time, current_user.id, completed_time, id))
 
-        
+
 
         db.commit()
 
-        
+
 
         # Emitir evento para notificar em tempo real
 
@@ -14305,11 +14542,11 @@ def complete_dp_process(id):
 
         }, namespace='/')
 
-        
+
 
         return jsonify(success=True, message="Processamento concluído com sucesso")
 
-        
+
 
     except Exception as e:
 
@@ -14317,7 +14554,7 @@ def complete_dp_process(id):
 
         return jsonify(success=False, message=f"Erro ao concluir processamento: {str(e)}"), 500
 
-        
+
 
     finally:
 
@@ -14343,7 +14580,7 @@ def get_dp_ticket(id):
 
     cursor = db.cursor()
 
-    
+
 
     try:
 
@@ -14353,13 +14590,13 @@ def get_dp_ticket(id):
 
         ticket = cursor.fetchone()
 
-        
+
 
         if not ticket:
 
             return jsonify(success=False, message="Ticket não encontrado"), 404
 
-        
+
 
         # Formatar o ticket
 
@@ -14399,17 +14636,17 @@ def get_dp_ticket(id):
 
         }
 
-        
+
 
         return jsonify(success=True, ticket=ticket_data)
 
-        
+
 
     except Exception as e:
 
         return jsonify(success=False, message=f"Erro ao buscar ticket: {str(e)}"), 500
 
-        
+
 
     finally:
 
@@ -14435,7 +14672,7 @@ def save_dp_notes(id):
 
     cursor = db.cursor()
 
-    
+
 
     try:
 
@@ -14445,7 +14682,7 @@ def save_dp_notes(id):
 
         notes = data.get('notes', '')
 
-        
+
 
         # Buscar o ticket
 
@@ -14453,19 +14690,19 @@ def save_dp_notes(id):
 
         ticket = cursor.fetchone()
 
-        
+
 
         if not ticket:
 
             return jsonify(success=False, message="Ticket não encontrado"), 404
 
-        
+
 
         # Atualizar as observações do ticket
 
         cursor.execute('''
 
-            UPDATE tickets 
+            UPDATE tickets
 
             SET dp_notes = ?
 
@@ -14473,15 +14710,15 @@ def save_dp_notes(id):
 
         ''', (notes, id))
 
-        
+
 
         db.commit()
 
-        
+
 
         return jsonify(success=True, message="Observações salvas com sucesso")
 
-        
+
 
     except Exception as e:
 
@@ -14489,7 +14726,7 @@ def save_dp_notes(id):
 
         return jsonify(success=False, message=f"Erro ao salvar observações: {str(e)}"), 500
 
-        
+
 
     finally:
 
@@ -14527,11 +14764,11 @@ def display_tv():
 
         cursor.execute('''
 
-            SELECT * FROM tickets 
+            SELECT * FROM tickets
 
-            WHERE dp_status = 'No DP' 
+            WHERE dp_status = 'No DP'
 
-            AND CONVERT(DATE, dp_start_time) = ? 
+            AND CONVERT(DATE, dp_start_time) = ?
 
             ORDER BY dp_start_time
 
@@ -14545,11 +14782,11 @@ def display_tv():
 
         cursor.execute('''
 
-            SELECT * FROM tickets 
+            SELECT * FROM tickets
 
-            WHERE dp_status = 'Em Processamento' 
+            WHERE dp_status = 'Em Processamento'
 
-            AND CONVERT(DATE, dp_process_start_time) = ? 
+            AND CONVERT(DATE, dp_process_start_time) = ?
 
             ORDER BY dp_process_start_time DESC
 
@@ -14563,11 +14800,11 @@ def display_tv():
 
         cursor.execute('''
 
-            SELECT * FROM tickets 
+            SELECT * FROM tickets
 
-            WHERE dp_status = 'Concluído' 
+            WHERE dp_status = 'Concluído'
 
-            AND CONVERT(DATE, dp_completed_time) = ? 
+            AND CONVERT(DATE, dp_completed_time) = ?
 
             ORDER BY dp_completed_time DESC
 
@@ -14748,7 +14985,7 @@ def api_tickets_dp():
 
     db.close()
 
-                
+
 
     return jsonify({
         "pending_tickets": pending_tickets,

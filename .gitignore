@@ -34,4 +34,5 @@ site.db
 app.db
 .hintrc
 app_temp.py
+.env
 

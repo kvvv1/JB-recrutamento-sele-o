@@ -460,6 +460,14 @@ Sistema RS - Atualizar Ficha
         background-color: white;
     }
 
+    #curriculoModal #curriculoImage {
+        display: none;
+        max-width: 100%;
+        max-height: 100%;
+        object-fit: contain;
+        background-color: white;
+    }
+
     @media (max-width: 768px) {
         #curriculoModal .modal-dialog {
             max-width: 95vw;
@@ -467,6 +475,11 @@ Sistema RS - Atualizar Ficha
         }
 
         #curriculoModal #curriculoIframe {
+            width: 100%;
+            height: 100%;
+        }
+
+        #curriculoModal #curriculoImage {
             width: 100%;
             height: 100%;
         }
@@ -631,6 +644,13 @@ Sistema RS - Atualizar Ficha
                     Grasielle Mapa</option>
                 <option value="Guilherme Vieira" {% if form_data.recrutador=='Guilherme Vieira' %}selected{% endif %}>
                     Guilherme Vieira</option>
+                <option value="Vanessa Miranda" {% if form_data.recrutador=='Vanessa Miranda' or form_data.recrutador=='vanessa.miranda' %}selected{% endif %}>
+                    Vanessa Miranda</option>
+                {% if form_data.recrutador=='Ana Lourenço' or form_data.recrutador=='ana.lourenco' %}
+                <option value="Ana Lourenço" selected>Ana Lourenço</option>
+                {% endif %}
+                <option value="Thiago Mafra" {% if form_data.recrutador=='Thiago Mafra' %}selected{% endif %}>
+                    Thiago Mafra</option>
             </select>
         </div>
 
@@ -724,14 +744,17 @@ Sistema RS - Atualizar Ficha
             </span>
         </div>
 
+        {% set curriculo_filename = resolve_curriculo_filename(form_data.curriculo) if form_data.curriculo else none %}
         <div class="info-item">
             <i class="fas fa-file-alt"></i>
-            {% if form_data.curriculo %}
+            {% if curriculo_filename %}
             <button type="button" id="viewCurriculo" class="btn btn-primary"
                 style="background-color: #AB1A18; color: white; border-color: #AB1A18;"
-                data-curriculo="{{ url_for('static', filename='uploads/' ~ form_data.curriculo) }}">
+                data-curriculo="{{ url_for('static', filename='uploads/' ~ curriculo_filename) }}">
                 Ver Currículo
             </button>
+            {% elif form_data.curriculo %}
+            <span class="text-warning">Currículo não encontrado</span>
             {% else %}
             <span>Sem currículo</span>
             {% endif %}
@@ -761,9 +784,10 @@ Sistema RS - Atualizar Ficha
                 </div>
                 <div class="modal-body">
                     <iframe id="curriculoIframe" src="" style="width: 100%; height: 100%;"></iframe>
+                    <img id="curriculoImage" alt="Preview do curriculo">
                 </div>
                 <div class="modal-footer">
-                    <a id="baixarCurriculo" href="{{ url_for('static', filename='uploads/' ~ form_data.curriculo) }}"
+                    <a id="baixarCurriculo" href="{{ url_for('static', filename='uploads/' ~ curriculo_filename) if curriculo_filename else '#' }}"
                         class="btn btn-danger" download>Baixar</a>
                     <button type="button" class="btn btn-danger" id="closeModalButton">Fechar</button>
                 </div>
@@ -785,12 +809,12 @@ Sistema RS - Atualizar Ficha
     <div class="form-group">
         <label for="curriculo">Currículo:</label>
         <div class="input-group">
-            <input type="file" class="form-control" id="curriculo" name="curriculo" accept=".pdf,.doc,.docx,.txt">
+            <input type="file" class="form-control" id="curriculo" name="curriculo" accept=".pdf,.doc,.docx,.txt,.jpg,.jpeg,.png,.webp">
             <button type="button" class="btn btn-danger" id="enviarCurriculo">
                 <i class="fas fa-upload"></i> Enviar
             </button>
         </div>
-        <small class="form-text text-muted">Formatos aceitos: PDF, DOC, DOCX, TXT (Máximo 10MB)</small>
+        <small class="form-text text-muted">Formatos aceitos: PDF, DOC, DOCX, TXT, JPG, JPEG, PNG, WEBP (Máximo 10MB)</small>
         <div id="upload-status" class="mt-2" style="display: none;"></div>
     </div>
 
@@ -823,12 +847,24 @@ Sistema RS - Atualizar Ficha
                 return;
             }
 
-            // Validação do tipo de arquivo
-            const allowedTypes = ['application/pdf', 'application/msword', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'text/plain'];
+            // Validacao do tipo de arquivo
+            const allowedTypes = [
+                'application/pdf',
+                'application/msword',
+                'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+                'text/plain',
+                'image/jpeg',
+                'image/png',
+                'image/webp'
+            ];
+            const allowedExtensions = ['pdf', 'doc', 'docx', 'txt', 'jpg', 'jpeg', 'png', 'webp'];
+            const fileExtension = file.name.split('.').pop().toLowerCase();
+            const hasAllowedType = allowedTypes.includes(file.type);
+            const hasAllowedExtension = allowedExtensions.includes(fileExtension);
             console.log('Tipo do arquivo:', file.type);
-            if (!allowedTypes.includes(file.type)) {
+            if (!hasAllowedType && !hasAllowedExtension) {
                 console.log('Tipo de arquivo não permitido:', file.type);
-                uploadStatus.innerHTML = '<div class="alert alert-danger">Tipo de arquivo não suportado. Use PDF, DOC, DOCX ou TXT.</div>';
+                uploadStatus.innerHTML = '<div class="alert alert-danger">Tipo de arquivo não suportado. Use PDF, DOC, DOCX, TXT, JPG, JPEG, PNG ou WEBP.</div>';
                 return;
             }
 
@@ -867,24 +903,26 @@ Sistema RS - Atualizar Ficha
 
                 if (result.success) {
                     uploadStatus.innerHTML = '<div class="alert alert-success">Currículo enviado com sucesso!</div>';
+                    const curriculoUrl = result.url || `/static/uploads/${encodeURIComponent(result.filename)}`;
                     
                     // Atualiza a visualização do currículo
                     const viewCurriculoBtn = document.getElementById('viewCurriculo');
                     if (viewCurriculoBtn) {
-                        viewCurriculoBtn.dataset.curriculo = `/static/uploads/${result.filename}`;
+                        viewCurriculoBtn.dataset.curriculo = curriculoUrl;
                         viewCurriculoBtn.style.display = 'inline-block';
                     } else {
                         // Se não existir o botão, cria um novo
-                        const infoItem = document.querySelector('.info-item:has(.fa-file-alt)');
+                        const infoItem = Array.from(document.querySelectorAll('.info-item'))
+                            .find((item) => item.querySelector('.fa-file-alt'));
                         if (infoItem) {
                             const newBtn = document.createElement('button');
                             newBtn.type = 'button';
                             newBtn.id = 'viewCurriculo';
                             newBtn.className = 'btn btn-primary';
                             newBtn.style.cssText = 'background-color: #AB1A18; color: white; border-color: #AB1A18;';
-                            newBtn.dataset.curriculo = `/static/uploads/${result.filename}`;
+                            newBtn.dataset.curriculo = curriculoUrl;
                             newBtn.textContent = 'Ver Currículo';
-                            infoItem.innerHTML = infoItem.innerHTML.replace('<span>Sem currículo</span>', '');
+                            infoItem.querySelectorAll('span').forEach((span) => span.remove());
                             infoItem.appendChild(newBtn);
                         }
                     }
@@ -937,67 +975,14 @@ Sistema RS - Atualizar Ficha
             <p>Selecionar Cargos Indicados</p>
         </div>
         <div id="cargo-indicado-checkboxes" class="checkbox-group" style="display: none; margin-top: 10px;">
+            {% set cargos_salvos = form_data.cargo_indicado if form_data.cargo_indicado is defined else [] %}
+            {% for cargo in cargos_indicados_opcoes %}
             <div class="form-check">
-                <input class="checkbox" type="checkbox" id="cargo1" name="cargo_indicado" value="MANUTENÇÃO" {%
-                    if 'MANUTENÇÃO' in form_data.cargo_indicado %}checked{% endif %}>
-                <label class="form-check-label" for="cargo1">MANUTENÇÃO</label>
+                <input class="checkbox" type="checkbox" id="cargo{{ loop.index }}" name="cargo_indicado"
+                    value="{{ cargo }}" {% if cargo in cargos_salvos %}checked{% endif %}>
+                <label class="form-check-label" for="cargo{{ loop.index }}">{{ cargo }}</label>
             </div>
-            <div class="form-check">
-                <input class="checkbox" type="checkbox" id="cargo2" name="cargo_indicado" value="ADMINISTRATIVO" {%
-                    if 'ADMINISTRATIVO' in form_data.cargo_indicado %}checked{% endif %}>
-                <label class="form-check-label" for="cargo2">ADMINISTRATIVO</label>
-            </div>
-            <div class="form-check">
-                <input class="checkbox" type="checkbox" id="cargo3" name="cargo_indicado" value="JOVEM APRENDIZ LIMPEZA"
-                    {% if 'JOVEM APRENDIZ LIMPEZA' in form_data.cargo_indicado %}checked{% endif %}>
-                <label class="form-check-label" for="cargo3">JOVEM APRENDIZ LIMPEZA</label>
-            </div>
-            <div class="form-check">
-                <input class="checkbox" type="checkbox" id="cargo4" name="cargo_indicado"
-                    value="JOVEM APRENDIZ ADMINISTRATIVO" {% if 'JOVEM APRENDIZ ADMINISTRATIVO' in
-                    form_data.cargo_indicado %}checked{% endif %}>
-                <label class="form-check-label" for="cargo4">JOVEM APRENDIZ ADMINISTRATIVO</label>
-            </div>
-            <div class="form-check">
-                <input class="checkbox" type="checkbox" id="cargo5" name="cargo_indicado" value="MANOBRISTA" {%
-                    if 'MANOBRISTA' in form_data.cargo_indicado %}checked{% endif %}>
-                <label class="form-check-label" for="cargo5">MANOBRISTA</label>
-            </div>
-            <div class="form-check">
-                <input class="checkbox" type="checkbox" id="cargo6" name="cargo_indicado" value="RECEPCIONISTA" {%
-                    if 'RECEPCIONISTA' in form_data.cargo_indicado %}checked{% endif %}>
-                <label class="form-check-label" for="cargo6">RECEPCIONISTA</label>
-            </div>
-            <div class="form-check">
-                <input class="checkbox" type="checkbox" id="cargo7" name="cargo_indicado" value="PORTARIA" {%
-                    if 'PORTARIA' in form_data.cargo_indicado %}checked{% endif %}>
-                <label class="form-check-label" for="cargo7">PORTARIA</label>
-            </div>
-            <div class="form-check">
-                <input class="checkbox" type="checkbox" id="cargo8" name="cargo_indicado" value="ASG" {% if 'ASG' in
-                    form_data.cargo_indicado %}checked{% endif %}>
-                <label class="form-check-label" for="cargo8">ASG</label>
-            </div>
-            <div class="form-check">
-                <input class="checkbox" type="checkbox" id="cargo9" name="cargo_indicado" value="ZELADORIA" {%
-                    if 'ZELADORIA' in form_data.cargo_indicado %}checked{% endif %}>
-                <label class="form-check-label" for="cargo9">ZELADORIA</label>
-            </div>
-            <div class="form-check">
-                <input class="checkbox" type="checkbox" id="cargo10" name="cargo_indicado" value="MENSAGEIRO" {%
-                    if 'MENSAGEIRO' in form_data.cargo_indicado %}checked{% endif %}>
-                <label class="form-check-label" for="cargo10">MENSAGEIRO</label>
-            </div>
-            <div class="form-check">
-                <input class="checkbox" type="checkbox" id="cargo11" name="cargo_indicado" value="COPEIRA" {%
-                    if 'COPEIRA' in form_data.cargo_indicado %}checked{% endif %}>
-                <label class="form-check-label" for="cargo11">COPEIRA</label>
-            </div>
-            <div class="form-check">
-                <input class="checkbox" type="checkbox" id="cargo12" name="cargo_indicado" value="SUPERVISOR PREDIAL" {%
-                    if 'SUPERVISOR PREDIAL' in form_data.cargo_indicado %}checked{% endif %}>
-                <label class="form-check-label" for="cargo12">SUPERVISOR PREDIAL</label>
-            </div>
+            {% endfor %}
         </div>
         <!-- Mensagem de erro -->
         <small id="cargo-error" class="text-danger" style="display: none;">Selecione pelo menos um cargo.</small>
@@ -1714,8 +1699,15 @@ Sistema RS - Atualizar Ficha
                     %}selected{%endif %}>Jefferson Marques </option>
                 <option value="Tiago Viera" {% if form_data.assinatura_gerencia=="Tiago Viera" %}selected{% endif %}>
                     Tiago Viera</option>
-                <option value="Renato Hell" {% if form_data.assinatura_gerencia=="Renato Hell" %}selected{% endif %}>
-                    Renato Hell</option>
+                <option value="Sidinei Silva" {% if form_data.assinatura_gerencia=="Sidinei Silva" %}selected{% endif %}>
+                    Sidinei Silva</option>
+                <option value="Fernando Santos" {% if form_data.assinatura_gerencia=="Fernando Santos" %}selected{% endif %}>
+                    Fernando Santos</option>
+                <option value="Elisangela Hipólito" {% if form_data.assinatura_gerencia=="Elisangela Hipólito" %}selected{% endif %}>
+                    Elisangela Hipólito</option>
+                {% if form_data.assinatura_gerencia=="Renato Hell" %}
+                <option value="Renato Hell" selected>Renato Hell</option>
+                {% endif %}
                 <option value="Ana Maria" {% if form_data.assinatura_gerencia=="Ana Maria" %}selected{% endif %}>
                     Ana Maria</option>
                 <option value="Ronaldo Oliveira" {% if form_data.assinatura_gerencia=="Ronaldo Oliveira" %}selected{%
@@ -1727,10 +1719,12 @@ Sistema RS - Atualizar Ficha
                     Wilder Martins</option>
                 <option value="Wendel Dutra" {% if form_data.assinatura_gerencia=="Wendel Dutra" %}selected{% endif %}>
                     Wendel Dutra</option>
-                <option value="André Buzin" {% if form_data.assinatura_gerencia=="André Buzin" %}selected{% endif %}>
-                    André Buzin</option>
-                <option value="Vandemil Junior" {% if form_data.assinatura_gerencia=="Vandemil Junior" %}selected{% endif %}>
-                    Vandemil Junior</option>
+                {% if form_data.assinatura_gerencia=="André Buzin" %}
+                <option value="André Buzin" selected>André Buzin</option>
+                {% endif %}
+                {% if form_data.assinatura_gerencia=="Vandemil Junior" %}
+                <option value="Vandemil Junior" selected>Vandemil Junior</option>
+                {% endif %}
             </select>
         </div>
 

@@ -263,6 +263,17 @@
                 </select>
             </div>
 
+            <!-- Filtro por Admitido -->
+            <div class="col-md-4">
+                <label for="admitido">Admitido</label>
+                <select class="form-control" id="admitido" name="admitido">
+                    <option value="" {% if request.args.get('admitido','') == '' %}selected{% endif %}>Todos</option>
+                    <option value="Sim" {% if request.args.get('admitido')=='Sim' %}selected{% endif %}>Sim</option>
+                    <option value="Não" {% if request.args.get('admitido')=='Não' %}selected{% endif %}>Não</option>
+                    <option value="Em processo de admissão" {% if request.args.get('admitido')=='Em processo de admissão' %}selected{% endif %}>Em processo de admissão</option>
+                </select>
+            </div>
+
             <style>
                 #dropdown-regioes {
                     position: relative;
@@ -634,6 +645,12 @@
                         endif %}>Grasielle Mapa</option>
                     <option value="guilherme.vieira" {% if request.args.get('recrutador')=='guilherme.vieira' %}selected{%
                         endif %}>Guilherme Vieira</option>
+                    <option value="thiago.mafra" {% if request.args.get('recrutador')=='thiago.mafra' %}selected{%
+                        endif %}>Thiago Mafra</option>
+                    <option value="vanessa.miranda" {% if request.args.get('recrutador')=='vanessa.miranda' %}selected{%
+                        endif %}>Vanessa Miranda</option>
+                    <option value="ana.lourenco" {% if request.args.get('recrutador')=='ana.lourenco' %}selected{%
+                        endif %}>Ana Lourenço</option>
                     <option value="não definido">Não Definido</option>
 
                 </select>
@@ -704,6 +721,12 @@
                         %}selected{% endif %}>Gilson Coelho</option>
                     <option value="Jefferson Marques" {% if request.args.get('assinatura_gerencia')=='Jefferson Marques'
                         %}selected{% endif %}>Jefferson Marques</option>
+                    <option value="Sidinei Silva" {% if request.args.get('assinatura_gerencia')=='Sidinei Silva'
+                        %}selected{% endif %}>Sidinei Silva</option>
+                    <option value="Fernando Santos" {% if request.args.get('assinatura_gerencia')=='Fernando Santos'
+                        %}selected{% endif %}>Fernando Santos</option>
+                    <option value="Elisangela Hipólito" {% if request.args.get('assinatura_gerencia')=='Elisangela Hipólito'
+                        %}selected{% endif %}>Elisangela Hipólito</option>
                     <option value="Mauro Raidan" {% if request.args.get('assinatura_gerencia')=='Mauro Raidan'
                         %}selected{% endif %}>Mauro Raidan</option>
                     <option value="Ronaldo Oliveira" {% if request.args.get('assinatura_gerencia')=='Ronaldo Oliveira'
@@ -714,38 +737,8 @@
                         %}selected{% endif %}>Wilder Martins</option>
                     <option value="Wendel Dutra" {% if request.args.get('assinatura_gerencia')=='Wendel Dutra'
                         %}selected{% endif %}>Wendel Dutra</option>
-                    <option value="André Buzin" {% if request.args.get('assinatura_gerencia')=='André Buzin'
-                        %}selected{% endif %}>André Buzin</option>
                     <option value="Xenia Faria" {% if request.args.get('assinatura_gerencia')=='Xenia Faria'
                         %}selected{% endif %}>Xenia Faria</option>
-                </select>
-            </div>
-
-            <!-- Filtro por Admitido -->
-            <div class="col-md-4">
-                <label for="admitido">Admitido</label>
-                <select class="form-control" id="admitido" name="admitido">
-                    <option value="" selected>Todos</option>
-                    <option value="Sim" {% if request.args.get('admitido')=='Sim' %}selected{% endif %}>Sim</option>
-                    <option value="Não" {% if request.args.get('admitido')=='Não' %}selected{% endif %}>Não</option>
-                    <option value="Em processo de admissão" {% if request.args.get('admitido')=='Em processo de admissão' %}selected{% endif %}>Em processo de admissão</option>
-                </select>
-            </div>
-
-            <!-- Filtro por Situação -->
-            <div class="col-md-4">
-                <label for="situacao">Situação</label>
-                <select class="form-control" id="situacao" name="situacao">
-                    <option value="" selected>Todos</option>
-                    <option value="Admitido" {% if request.args.get('situacao')=='Admitido' %}selected{% endif %}>Admitido</option>
-                    <option value="Em processo de admissão" {% if request.args.get('situacao')=='Em processo de admissão' %}selected{% endif %}>Em processo de admissão</option>
-                    <option value="Aprovado" {% if request.args.get('situacao')=='Aprovado' %}selected{% endif %}>Aprovado</option>
-                    <option value="Aprovado RH" {% if request.args.get('situacao')=='Aprovado RH' %}selected{% endif %}>Aprovado RH</option>
-                    <option value="Reprovado" {% if request.args.get('situacao')=='Reprovado' %}selected{% endif %}>Reprovado</option>
-                    <option value="Reprovado RH" {% if request.args.get('situacao')=='Reprovado RH' %}selected{% endif %}>Reprovado RH</option>
-                    <option value="Em Verificação" {% if request.args.get('situacao')=='Em Verificação' %}selected{% endif %}>Em Verificação</option>
-                    <option value="Em Conversa" {% if request.args.get('situacao')=='Em Conversa' %}selected{% endif %}>Em Conversa</option>
-                    <option value="Não Avaliado" {% if request.args.get('situacao')=='Não Avaliado' %}selected{% endif %}>Não Avaliado</option>
                 </select>
             </div>
 

@@ -47,13 +47,18 @@ async function findExistingCurriculo(curriculoPath) {
     return null;
 }
 
-function showCurriculoModal(curriculoPath) {
+function showCurriculoModal(curriculoPath, modalTitleText) {
     const iframe = document.getElementById('curriculoIframe');
     const image = document.getElementById('curriculoImage');
     const baixar = document.getElementById('baixarCurriculo');
+    const modalTitle = document.getElementById('curriculoModalLabel');
 
     if (baixar) {
         baixar.href = curriculoPath;
+    }
+
+    if (modalTitle && modalTitleText) {
+        modalTitle.textContent = modalTitleText;
     }
 
     if (isImageCurriculo(curriculoPath) && image) {
@@ -80,7 +85,7 @@ function showCurriculoModal(curriculoPath) {
 }
 
 document.addEventListener('click', async function (event) {
-    const viewButton = event.target.closest('#viewCurriculo');
+    const viewButton = event.target.closest('#viewCurriculo, #viewFormularioPessoasInspiram');
     if (!viewButton) {
         return;
     }
@@ -88,19 +93,20 @@ document.addEventListener('click', async function (event) {
     event.preventDefault();
 
     const curriculoPath = viewButton.getAttribute('data-curriculo');
+    const modalTitleText = viewButton.getAttribute('data-modal-title') || 'Documento';
     if (!curriculoPath) {
-        alert('Nenhum curriculo disponivel.');
+        alert('Nenhum documento disponivel.');
         return;
     }
 
     const existingPath = await findExistingCurriculo(curriculoPath);
     if (!existingPath) {
-        alert('Nao foi possivel encontrar o curriculo na pasta de uploads. Reenvie o arquivo ou atualize o cadastro.');
+        alert('Nao foi possivel encontrar o documento na pasta de uploads. Reenvie o arquivo ou atualize o cadastro.');
         return;
     }
 
     viewButton.setAttribute('data-curriculo', existingPath);
-    showCurriculoModal(existingPath);
+    showCurriculoModal(existingPath, modalTitleText);
 });
 
 document.addEventListener('click', function (event) {

@@ -51,21 +51,38 @@ document.addEventListener('DOMContentLoaded', function() {
         });
     }
     
-    // Mapeamento de guichê para nomes (vigente a partir de 21/08/2025)
-    const DATA_CORTE_MAPEAMENTO = '2025-08-21';
+    // Mapeamento de guichê para nomes (vigente a partir de 22/12/2025)
+    const DATA_CORTE_MAPEAMENTO = '2025-12-22';
     const guicheParaNomeAtual = {
         "1": "Guilherme",
         "2": "Samira",
-        "3": "Ana Lourenço",
+        "3": "Vanessa Miranda",
         "4": "Wilson",
-        "5": "Grasielle",
+        "5": "Priscila Santos",
         "6": "Nara"
+    };
+    const historicoGuicheParaNome = {
+        "3": [
+            { data: DATA_CORTE_MAPEAMENTO, nome: "Thiago Mafra" },
+            { data: "2026-06-01", nome: "Vanessa Miranda" }
+        ],
+        "5": [
+            { data: DATA_CORTE_MAPEAMENTO, nome: "Grasielle Mapa" },
+            { data: "2026-07-01", nome: "Priscila Santos" }
+        ]
     };
     function labelGuiche(guiche, dataReferencia) {
         const g = (guiche || '').toString().trim();
         if (!g) return 'Guichê N/D';
-        if (dataReferencia >= DATA_CORTE_MAPEAMENTO && guicheParaNomeAtual[g]) {
-            return `${guicheParaNomeAtual[g]}`;
+        if (dataReferencia >= DATA_CORTE_MAPEAMENTO) {
+            let nome = guicheParaNomeAtual[g];
+            const historico = historicoGuicheParaNome[g] || [];
+            for (const item of historico) {
+                if (dataReferencia >= item.data) {
+                    nome = item.nome;
+                }
+            }
+            if (nome) return `${nome}`;
         }
         return `Guichê ${g}`;
     }

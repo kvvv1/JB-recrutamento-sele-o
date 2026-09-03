@@ -639,16 +639,12 @@ Sistema RS - Atualizar Ficha
                     Rodrigues</option>
                 <option value="Wilson Monteiro" {% if form_data.recrutador=='Wilson Monteiro' %}selected{% endif %}>
                     Wilson Monteiro</option>
-                <option value="Ana Lourenço" {% if form_data.recrutador=='Ana Lourenço' %}selected{% endif %}>Ana Lourenço</option>
-                <option value="Grasielle Mapa" {% if form_data.recrutador=='Grasielle Mapa' %}selected{% endif %}>
-                    Grasielle Mapa</option>
                 <option value="Guilherme Vieira" {% if form_data.recrutador=='Guilherme Vieira' %}selected{% endif %}>
                     Guilherme Vieira</option>
                 <option value="Vanessa Miranda" {% if form_data.recrutador=='Vanessa Miranda' or form_data.recrutador=='vanessa.miranda' %}selected{% endif %}>
                     Vanessa Miranda</option>
-                {% if form_data.recrutador=='Ana Lourenço' or form_data.recrutador=='ana.lourenco' %}
-                <option value="Ana Lourenço" selected>Ana Lourenço</option>
-                {% endif %}
+                <option value="Priscila Santos" {% if form_data.recrutador=='Priscila Santos' or form_data.recrutador=='priscila.santos' %}selected{% endif %}>
+                    Priscila Santos</option>
                 <option value="Thiago Mafra" {% if form_data.recrutador=='Thiago Mafra' %}selected{% endif %}>
                     Thiago Mafra</option>
             </select>
@@ -745,18 +741,36 @@ Sistema RS - Atualizar Ficha
         </div>
 
         {% set curriculo_filename = resolve_curriculo_filename(form_data.curriculo) if form_data.curriculo else none %}
+        {% set formulario_pessoas_inspiram_filename = resolve_curriculo_filename(form_data.get('formulario_pessoas_inspiram')) if form_data.get('formulario_pessoas_inspiram') else none %}
         <div class="info-item">
             <i class="fas fa-file-alt"></i>
             {% if curriculo_filename %}
             <button type="button" id="viewCurriculo" class="btn btn-primary"
                 style="background-color: #AB1A18; color: white; border-color: #AB1A18;"
-                data-curriculo="{{ url_for('static', filename='uploads/' ~ curriculo_filename) }}">
+                data-curriculo="{{ url_for('static', filename='uploads/' ~ curriculo_filename) }}"
+                data-modal-title="Curriculo">
                 Ver Currículo
             </button>
             {% elif form_data.curriculo %}
             <span class="text-warning">Currículo não encontrado</span>
             {% else %}
             <span>Sem currículo</span>
+            {% endif %}
+        </div>
+
+        <div class="info-item" data-documento="formulario-pessoas-inspiram">
+            <i class="fas fa-file-signature"></i>
+            {% if formulario_pessoas_inspiram_filename %}
+            <button type="button" id="viewFormularioPessoasInspiram" class="btn btn-primary"
+                style="background-color: #AB1A18; color: white; border-color: #AB1A18;"
+                data-curriculo="{{ url_for('static', filename='uploads/' ~ formulario_pessoas_inspiram_filename) }}"
+                data-modal-title="Formulario Pessoas que Inspiram Pessoas">
+                Ver Formulario
+            </button>
+            {% elif form_data.get('formulario_pessoas_inspiram') %}
+            <span class="text-warning">Arquivo do formulario nao encontrado</span>
+            {% else %}
+            <span class="text-muted">Sem formulario</span>
             {% endif %}
         </div>
 
@@ -959,6 +973,141 @@ Sistema RS - Atualizar Ficha
                 const maxSize = 10 * 1024 * 1024;
                 if (file.size > maxSize) {
                     uploadStatus.innerHTML = '<div class="alert alert-warning">Arquivo muito grande. Tamanho máximo: 10MB</div>';
+                    uploadStatus.style.display = 'block';
+                } else {
+                    uploadStatus.innerHTML = '<div class="alert alert-info">Arquivo selecionado: ' + file.name + '</div>';
+                    uploadStatus.style.display = 'block';
+                }
+            }
+        });
+    </script>
+
+    <!-- Upload do Formulario Pessoas que Inspiram Pessoas -->
+    <div class="form-group">
+        <label for="formulario_pessoas_inspiram">Anexar formulario Pessoas que Inspiram Pessoas:</label>
+        <div class="input-group">
+            <input type="file" class="form-control" id="formulario_pessoas_inspiram"
+                name="formulario_pessoas_inspiram" accept=".pdf,.jpg,.jpeg,.png,.webp">
+            <button type="button" class="btn btn-danger" id="enviarFormularioPessoasInspiram">
+                <i class="fas fa-upload"></i> Enviar
+            </button>
+        </div>
+        <small class="form-text text-muted">Formatos aceitos: PDF, JPG, JPEG, PNG, WEBP (Maximo 10MB)</small>
+        <div id="formulario-pessoas-inspiram-upload-status" class="mt-2" style="display: none;"></div>
+    </div>
+
+    <script>
+        document.getElementById('enviarFormularioPessoasInspiram').addEventListener('click', async function () {
+            const fileInput = document.getElementById('formulario_pessoas_inspiram');
+            const file = fileInput.files[0];
+            const uploadStatus = document.getElementById('formulario-pessoas-inspiram-upload-status');
+            const enviarBtn = document.getElementById('enviarFormularioPessoasInspiram');
+
+            uploadStatus.innerHTML = '';
+            uploadStatus.style.display = 'block';
+
+            if (!file) {
+                uploadStatus.innerHTML = '<div class="alert alert-warning">Por favor, selecione um arquivo primeiro.</div>';
+                return;
+            }
+
+            const maxSize = 10 * 1024 * 1024;
+            if (file.size > maxSize) {
+                uploadStatus.innerHTML = '<div class="alert alert-danger">Arquivo muito grande. Tamanho maximo: 10MB</div>';
+                return;
+            }
+
+            const allowedTypes = [
+                'application/pdf',
+                'image/jpeg',
+                'image/png',
+                'image/webp'
+            ];
+            const allowedExtensions = ['pdf', 'jpg', 'jpeg', 'png', 'webp'];
+            const fileExtension = file.name.split('.').pop().toLowerCase();
+            const hasAllowedType = allowedTypes.includes(file.type);
+            const hasAllowedExtension = allowedExtensions.includes(fileExtension);
+
+            if (!hasAllowedType && !hasAllowedExtension) {
+                uploadStatus.innerHTML = '<div class="alert alert-danger">Tipo de arquivo nao suportado. Use PDF, JPG, JPEG, PNG ou WEBP.</div>';
+                return;
+            }
+
+            enviarBtn.disabled = true;
+            enviarBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Enviando...';
+            uploadStatus.innerHTML = '<div class="alert alert-info">Enviando arquivo...</div>';
+
+            const formData = new FormData();
+            formData.append('formulario_pessoas_inspiram', file);
+
+            const cpfInput = document.getElementById('cpf');
+            const cpf = cpfInput ? cpfInput.value : '';
+            if (cpf) {
+                formData.append('cpf', cpf);
+            }
+
+            try {
+                const response = await fetch('/upload_formulario_pessoas_inspiram', {
+                    method: 'POST',
+                    body: formData
+                });
+
+                if (!response.ok) {
+                    throw new Error(`HTTP error! status: ${response.status}`);
+                }
+
+                const result = await response.json();
+
+                if (result.success) {
+                    uploadStatus.innerHTML = '<div class="alert alert-success">Formulario enviado com sucesso!</div>';
+                    const formularioUrl = result.url || `/static/uploads/${encodeURIComponent(result.filename)}`;
+
+                    const viewFormularioBtn = document.getElementById('viewFormularioPessoasInspiram');
+                    if (viewFormularioBtn) {
+                        viewFormularioBtn.dataset.curriculo = formularioUrl;
+                        viewFormularioBtn.dataset.modalTitle = 'Formulario Pessoas que Inspiram Pessoas';
+                        viewFormularioBtn.style.display = 'inline-block';
+                    } else {
+                        const infoItem = document.querySelector('[data-documento="formulario-pessoas-inspiram"]');
+                        if (infoItem) {
+                            const newBtn = document.createElement('button');
+                            newBtn.type = 'button';
+                            newBtn.id = 'viewFormularioPessoasInspiram';
+                            newBtn.className = 'btn btn-primary';
+                            newBtn.style.cssText = 'background-color: #AB1A18; color: white; border-color: #AB1A18;';
+                            newBtn.dataset.curriculo = formularioUrl;
+                            newBtn.dataset.modalTitle = 'Formulario Pessoas que Inspiram Pessoas';
+                            newBtn.textContent = 'Ver Formulario';
+                            infoItem.querySelectorAll('span').forEach((span) => span.remove());
+                            infoItem.appendChild(newBtn);
+                        }
+                    }
+
+                    fileInput.value = '';
+
+                    setTimeout(() => {
+                        window.location.reload();
+                    }, 2000);
+                } else {
+                    uploadStatus.innerHTML = `<div class="alert alert-danger">Erro ao enviar o formulario: ${result.message}</div>`;
+                }
+            } catch (error) {
+                console.error('Erro no upload do formulario:', error);
+                uploadStatus.innerHTML = '<div class="alert alert-danger">Erro ao enviar o formulario. Verifique sua conexao e tente novamente.</div>';
+            } finally {
+                enviarBtn.disabled = false;
+                enviarBtn.innerHTML = '<i class="fas fa-upload"></i> Enviar';
+            }
+        });
+
+        document.getElementById('formulario_pessoas_inspiram').addEventListener('change', function() {
+            const file = this.files[0];
+            const uploadStatus = document.getElementById('formulario-pessoas-inspiram-upload-status');
+
+            if (file) {
+                const maxSize = 10 * 1024 * 1024;
+                if (file.size > maxSize) {
+                    uploadStatus.innerHTML = '<div class="alert alert-warning">Arquivo muito grande. Tamanho maximo: 10MB</div>';
                     uploadStatus.style.display = 'block';
                 } else {
                     uploadStatus.innerHTML = '<div class="alert alert-info">Arquivo selecionado: ' + file.name + '</div>';

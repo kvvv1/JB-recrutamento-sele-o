@@ -53,13 +53,12 @@ class FormManager {
         "nara": "Nara Rodrigues",
         "wilson": "Wilson Monteiro",
         "vivian": "Vivian Wanderley",
-        "grasielle": "Grasielle Mapa",
         "guilherme": "Guilherme Vieira",
         "thiago": "Thiago Mafra",
         "vanessa": "Vanessa Miranda",
         "miranda": "Vanessa Miranda",
-        "ana": "Ana Lourenço",
-        "lourenco": "Ana Lourenço"
+        "priscila": "Priscila Santos",
+        "santos": "Priscila Santos"
       };
       
       // Se não houver valor ou for nulo, retorna string vazia

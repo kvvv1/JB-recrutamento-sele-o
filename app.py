@@ -114,14 +114,56 @@ DISABLE_PDFKIT = os.environ.get("DISABLE_PDFKIT", "0").lower() in ("1", "true", 
 # Mapeamento de Guichês
 # ======================
 from datetime import datetime as _dt_guiche
-GUICHE_NAME_MAP = {'1': 'Guilherme', '2': 'Samira', '3': 'Ana Lourenço', '4': 'Wilson', '5': 'Grasielle', '6': 'Nara'}
+GUICHE_3_TRANSFER_DATE = '2026-06-01'
+GUICHE_3_CURRENT_OWNER = 'Vanessa Miranda'
+GUICHE_3_PREVIOUS_OWNER = 'Thiago Mafra'
+GUICHE_5_TRANSFER_DATE = '2026-07-01'
+GUICHE_5_CURRENT_OWNER = 'Priscila Santos'
+GUICHE_5_PREVIOUS_OWNER = 'Grasielle Mapa'
+
+GUICHE_NAME_MAP = {'1': 'Guilherme', '2': 'Samira', '3': GUICHE_3_CURRENT_OWNER, '4': 'Wilson', '5': GUICHE_5_CURRENT_OWNER, '6': 'Nara'}
 GUICHE_MAPPING_EFFECTIVE_DATE = _dt_guiche(2025, 12, 22).date()
+GUICHE_OWNER_HISTORY = {
+    '3': [
+        (GUICHE_MAPPING_EFFECTIVE_DATE, GUICHE_3_PREVIOUS_OWNER),
+        (_dt_guiche.strptime(GUICHE_3_TRANSFER_DATE, '%Y-%m-%d').date(), GUICHE_3_CURRENT_OWNER),
+    ],
+    '5': [
+        (GUICHE_MAPPING_EFFECTIVE_DATE, GUICHE_5_PREVIOUS_OWNER),
+        (_dt_guiche.strptime(GUICHE_5_TRANSFER_DATE, '%Y-%m-%d').date(), GUICHE_5_CURRENT_OWNER),
+    ],
+}
+
+def _coerce_guiche_reference_date(reference_date):
+    if isinstance(reference_date, datetime):
+        return reference_date.date()
+    if isinstance(reference_date, date):
+        return reference_date
+    if isinstance(reference_date, str):
+        try:
+            return _dt_guiche.strptime(reference_date[:10], '%Y-%m-%d').date()
+        except ValueError:
+            return None
+    return None
+
+def _guiche_owner_for_date(key, reference_date):
+    ref_date = _coerce_guiche_reference_date(reference_date)
+    if not ref_date or ref_date < GUICHE_MAPPING_EFFECTIVE_DATE:
+        return None
+
+    owner = GUICHE_NAME_MAP.get(key)
+    for effective_date, effective_owner in GUICHE_OWNER_HISTORY.get(key, []):
+        if ref_date >= effective_date:
+            owner = effective_owner
+    return owner
+
 def format_guiche_for_display(guiche_value, reference_date=None) -> str:
     if not guiche_value:
         return 'Nenhum'
     key = str(guiche_value).strip()
-    if reference_date and reference_date >= GUICHE_MAPPING_EFFECTIVE_DATE and key in GUICHE_NAME_MAP:
-        return f'Guichê {key} - {GUICHE_NAME_MAP[key]}'
+    owner = _guiche_owner_for_date(key, reference_date)
+    if owner:
+        return f'Guichê {key} - {owner}'
     return f'Guichê {key}'
 
 try:
@@ -487,11 +529,7 @@ DATABASE = 'app.db'
 BRASILIA_TZ = pytz.timezone('America/Sao_Paulo')
 
 
-RECRUTADORES_BLOQUEADOS_PARA_NOVA_FICHA = {'ana.lourenco'}
-
-GUICHE_3_TRANSFER_DATE = '2026-06-01'
-GUICHE_3_CURRENT_OWNER = 'Vanessa Miranda'
-GUICHE_3_PREVIOUS_OWNER = 'Thiago Mafra'
+RECRUTADORES_BLOQUEADOS_PARA_NOVA_FICHA = {'ana.lourenco', 'grasielle.mapa'}
 
 CARGOS_INDICADOS_OPCOES = [
     'MANUTENÇÃO',
@@ -519,7 +557,7 @@ def inject_cargos_indicados_opcoes():
 
 def recrutador_bloqueado_para_nova_ficha():
 
-    username = getattr(current_user, 'username', '')
+    username = str(getattr(current_user, 'username', '')).strip().lower()
 
     return username in RECRUTADORES_BLOQUEADOS_PARA_NOVA_FICHA
 
@@ -546,6 +584,9 @@ if not os.path.exists(UPLOAD_DIR):
 
 ALLOWED_CURRICULO_EXTENSIONS = {'pdf', 'doc', 'docx', 'txt', 'jpg', 'jpeg', 'png', 'webp'}
 MAX_CURRICULO_SIZE = 10 * 1024 * 1024
+FORMULARIO_PESSOAS_INSPIRAM_COLUMN = 'formulario_pessoas_inspiram'
+ALLOWED_FORMULARIO_PESSOAS_INSPIRAM_EXTENSIONS = {'pdf', 'jpg', 'jpeg', 'png', 'webp'}
+MAX_FORMULARIO_PESSOAS_INSPIRAM_SIZE = 10 * 1024 * 1024
 
 
 def allowed_curriculo_file(filename):
@@ -557,6 +598,64 @@ def allowed_curriculo_file(filename):
     extension = filename.rsplit('.', 1)[1].lower()
 
     return extension in ALLOWED_CURRICULO_EXTENSIONS
+
+
+def allowed_formulario_pessoas_inspiram_file(filename):
+
+    if not filename or '.' not in filename:
+
+        return False
+
+    extension = filename.rsplit('.', 1)[1].lower()
+
+    return extension in ALLOWED_FORMULARIO_PESSOAS_INSPIRAM_EXTENSIONS
+
+
+def get_upload_size(file):
+
+    file.stream.seek(0, os.SEEK_END)
+
+    file_size = file.stream.tell()
+
+    file.stream.seek(0)
+
+    return file_size
+
+
+def ensure_registration_form_column(cursor, column_name, column_definition):
+
+    allowed_columns = {FORMULARIO_PESSOAS_INSPIRAM_COLUMN}
+
+    if column_name not in allowed_columns:
+
+        raise ValueError(f"Coluna nao permitida para criacao automatica: {column_name}")
+
+    cursor.execute(
+        """
+        SELECT 1
+        FROM INFORMATION_SCHEMA.COLUMNS
+        WHERE TABLE_NAME = 'registration_form'
+          AND COLUMN_NAME = ?
+        """,
+        (column_name,)
+    )
+
+    if not cursor.fetchone():
+
+        cursor.execute(f"ALTER TABLE registration_form ADD {column_name} {column_definition}")
+
+
+def build_formulario_pessoas_inspiram_filename(original_filename, cpf):
+
+    safe_original = secure_filename(original_filename)
+
+    base_name, extension = os.path.splitext(safe_original)
+
+    cpf_part = re.sub(r'\D+', '', str(cpf or '')) or 'sem_cpf'
+
+    timestamp = datetime.now().strftime('%Y%m%d%H%M%S')
+
+    return secure_filename(f"formulario_pessoas_inspiram_{cpf_part}_{timestamp}_{base_name}{extension}")
 
 
 def resolve_curriculo_filename(filename):
@@ -4331,6 +4430,8 @@ def banco_rs():
         "thiago.mafra": "Thiago Mafra",
 
         "vanessa.miranda": "Vanessa Miranda",
+
+        "priscila.santos": "Priscila Santos",
 
         "ana.lourenco": "Ana Lourenço"
 
@@ -9117,7 +9218,7 @@ def get_indicators():
         'categories': categories,
         'ticketsIssued': tickets_issued,
         'ticketsCompleted': tickets_completed,
-        'recruiters': recruiter_labels,               # Rótulos amigáveis (ex.: 'Guichê 3 - Ana Lourenço')
+        'recruiters': recruiter_labels,               # Rótulos amigáveis (ex.: 'Guichê 3 - Vanessa Miranda')
         'recruiterIds': recruiter_values,             # Valores brutos dos guichês (para referência)
         'recruiterPerformance': recruiter_performance,
         'averageWaitTimes': average_wait_times,
@@ -9335,7 +9436,18 @@ def get_indicators():
 
     range_end_date = parse_indicator_date(end_date)
 
-    guiche_3_transfer_date = parse_indicator_date(GUICHE_3_TRANSFER_DATE)
+    guiche_transfer_windows = {
+        '3': {
+            'transfer_date': parse_indicator_date(GUICHE_3_TRANSFER_DATE),
+            'previous_owner': GUICHE_3_PREVIOUS_OWNER,
+            'current_owner': GUICHE_3_CURRENT_OWNER,
+        },
+        '5': {
+            'transfer_date': parse_indicator_date(GUICHE_5_TRANSFER_DATE),
+            'previous_owner': GUICHE_5_PREVIOUS_OWNER,
+            'current_owner': GUICHE_5_CURRENT_OWNER,
+        },
+    }
 
     recruiter_ids = []
 
@@ -9353,19 +9465,23 @@ def get_indicators():
 
 
 
-        if guiche == '3' and range_start_date and range_end_date and guiche_3_transfer_date:
+        transfer_window = guiche_transfer_windows.get(guiche)
 
-            if range_start_date < guiche_3_transfer_date:
+        if transfer_window and range_start_date and range_end_date and transfer_window['transfer_date']:
+
+            transfer_date = transfer_window['transfer_date']
+
+            if range_start_date < transfer_date:
 
                 previous_start = range_start_date
 
-                previous_end = min(range_end_date, guiche_3_transfer_date - timedelta(days=1))
+                previous_end = min(range_end_date, transfer_date - timedelta(days=1))
 
                 if previous_start <= previous_end:
 
                     recruiter_ids.append(guiche)
 
-                    recruiter_labels.append(GUICHE_3_PREVIOUS_OWNER)
+                    recruiter_labels.append(transfer_window['previous_owner'])
 
                     recruiter_performance.append(
 
@@ -9383,9 +9499,9 @@ def get_indicators():
 
 
 
-            if range_end_date >= guiche_3_transfer_date:
+            if range_end_date >= transfer_date:
 
-                current_start = max(range_start_date, guiche_3_transfer_date)
+                current_start = max(range_start_date, transfer_date)
 
                 current_end = range_end_date
 
@@ -9393,7 +9509,7 @@ def get_indicators():
 
                     recruiter_ids.append(guiche)
 
-                    recruiter_labels.append(GUICHE_3_CURRENT_OWNER)
+                    recruiter_labels.append(transfer_window['current_owner'])
 
                     recruiter_performance.append(
 
@@ -11390,6 +11506,45 @@ def update_form(cpf):
 
                     # Continua mesmo se falhar
 
+
+
+            # Salvar o formulario Pessoas que Inspiram Pessoas, se houver
+
+            if 'formulario_pessoas_inspiram' in request.files and request.files['formulario_pessoas_inspiram'].filename != '':
+
+                try:
+
+                    formulario_file = request.files['formulario_pessoas_inspiram']
+
+                    formulario_filename = secure_filename(formulario_file.filename)
+
+                    if allowed_formulario_pessoas_inspiram_file(formulario_filename) and get_upload_size(formulario_file) <= MAX_FORMULARIO_PESSOAS_INSPIRAM_SIZE:
+
+                        ensure_registration_form_column(cursor, FORMULARIO_PESSOAS_INSPIRAM_COLUMN, 'NVARCHAR(255) NULL')
+
+                        upload_dir = os.path.join('static', 'uploads')
+
+                        if not os.path.exists(upload_dir):
+
+                            os.makedirs(upload_dir)
+
+                        formulario_filename = build_formulario_pessoas_inspiram_filename(formulario_filename, cpf)
+
+                        formulario_path = os.path.join(upload_dir, formulario_filename)
+
+                        formulario_file.save(formulario_path)
+
+                        form_data[FORMULARIO_PESSOAS_INSPIRAM_COLUMN] = formulario_filename
+
+                    else:
+
+                        print("Formulario Pessoas que Inspiram Pessoas invalido ou maior que 10MB.")
+
+                except Exception as e:
+
+                    print(f"Erro ao salvar formulario Pessoas que Inspiram Pessoas: {e}")
+
+                    # Continua mesmo se falhar
 
 
             # Verifica as colunas existentes na tabela
@@ -14007,6 +14162,120 @@ def upload_curriculo():
 
         return jsonify({'success': False, 'message': str(e)})
 
+
+
+@app.route('/upload_formulario_pessoas_inspiram', methods=['POST'])
+
+@login_required
+
+def upload_formulario_pessoas_inspiram():
+
+    db = None
+
+    cursor = None
+
+    try:
+
+        field_name = 'formulario_pessoas_inspiram'
+
+        if field_name not in request.files:
+
+            return jsonify({'success': False, 'message': 'Nenhum arquivo enviado'})
+
+        file = request.files[field_name]
+
+        if file.filename == '':
+
+            return jsonify({'success': False, 'message': 'Nenhum arquivo selecionado'})
+
+        original_filename = secure_filename(file.filename)
+
+        if not allowed_formulario_pessoas_inspiram_file(original_filename):
+
+            return jsonify({'success': False, 'message': 'Tipo de arquivo nao suportado. Use PDF, JPG, JPEG, PNG ou WEBP.'})
+
+        if get_upload_size(file) > MAX_FORMULARIO_PESSOAS_INSPIRAM_SIZE:
+
+            return jsonify({'success': False, 'message': 'Arquivo muito grande. Tamanho maximo: 10MB'})
+
+        cpf = str(request.form.get('cpf') or '').strip()
+
+        if not cpf:
+
+            return jsonify({'success': False, 'message': 'CPF nao informado para vincular o formulario.'})
+
+        db = get_sql_server_connection()
+
+        cursor = db.cursor()
+
+        ensure_registration_form_column(cursor, FORMULARIO_PESSOAS_INSPIRAM_COLUMN, 'NVARCHAR(255) NULL')
+
+        cursor.execute('SELECT id FROM registration_form WHERE cpf = ?', (cpf,))
+
+        if not cursor.fetchone():
+
+            return jsonify({'success': False, 'message': 'Ficha nao encontrada para o CPF informado.'})
+
+        upload_dir = os.path.join('static', 'uploads')
+
+        if not os.path.exists(upload_dir):
+
+            os.makedirs(upload_dir)
+
+            print(f"Diretorio de uploads criado: {upload_dir}")
+
+        filename = build_formulario_pessoas_inspiram_filename(original_filename, cpf)
+
+        file_path = os.path.join(upload_dir, filename)
+
+        file.save(file_path)
+
+        if not os.path.exists(file_path):
+
+            return jsonify({'success': False, 'message': 'Erro ao salvar o arquivo'})
+
+        cursor.execute(
+            f'''
+            UPDATE registration_form
+            SET {FORMULARIO_PESSOAS_INSPIRAM_COLUMN} = ?, last_updated = CURRENT_TIMESTAMP
+            WHERE cpf = ?
+            ''',
+            (filename, cpf)
+        )
+
+        db.commit()
+
+        return jsonify({
+
+            'success': True,
+
+            'message': 'Formulario enviado com sucesso!',
+
+            'filename': filename,
+
+            'url': url_for('static', filename=f'uploads/{filename}')
+
+        })
+
+    except Exception as e:
+
+        if db:
+
+            db.rollback()
+
+        print(f"Erro no upload do formulario Pessoas que Inspiram Pessoas: {str(e)}")
+
+        return jsonify({'success': False, 'message': str(e)})
+
+    finally:
+
+        if cursor:
+
+            cursor.close()
+
+        if db:
+
+            db.close()
 
 
 @app.route('/get_recruiter', methods=['GET'])

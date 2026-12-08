@@ -1016,6 +1016,7 @@
                 <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
             </div>
             <form id="edit-registration-form" action="/update_registration" method="POST">
+<p>Para editar com proteção contra alterações simultâneas, <a id="rs-edit-full-link" href="#">abra a ficha completa</a>.</p>
                 <div class="modal-body">
 
                     <!-- Informações principais no topo -->
@@ -1157,7 +1158,7 @@
 
                 <div class="modal-footer">
                     <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Fechar</button>
-                    <button type="submit" class="btn btn-primary">Salvar Alterações</button>
+
                 </div>
             </form>
         </div>
@@ -1174,7 +1175,7 @@
 
 <!-- Scripts existentes -->
 <script src="{{ url_for('static', filename='js/selecaoTabelaEPaginacao.js') }}"></script>
-<script src="{{ url_for('static', filename='js/editRegistrationModal.js') }}"></script>
+<script src="{{ url_for('static', filename='js/rs_read_modal.js', v=rs_asset_version) }}"></script>
 <script src="{{ url_for('static', filename='js/verify_cpf_ficha.js') }}"></script>
 <script src="{{ url_for('static', filename='js/banco_rs_ajax.js') }}"></script>
 <script src="{{ url_for('static', filename='js/mascaras.js') }}"></script>

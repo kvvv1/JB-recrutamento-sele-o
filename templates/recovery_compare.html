@@ -1,0 +1,7 @@
+<!doctype html><html lang="pt-BR"><meta charset="utf-8"><title>Comparar recuperação</title>
+<style>body{font:16px system-ui;margin:2rem}table{border-collapse:collapse;width:100%}td,th{padding:.6rem;border:1px solid #ddd;vertical-align:top}pre{white-space:pre-wrap;overflow-wrap:anywhere;max-width:40vw}</style>
+<body><h1>Comparar ficha {{ record.id or 'nova' }}</h1><p>CPF {{ draft.cpf }}. Origem: {{ draft.source or draft.code }}. Recuperar altera apenas os campos selecionados.</p>
+{% for category,message in get_flashed_messages(with_categories=true) %}<p>{{ message }}</p>{% endfor %}
+<form method="post"><input type="hidden" name="record_id" value="{{ record.id or '' }}"><input type="hidden" name="version" value="{{ record.version or '' }}"><input type="hidden" name="request_id" value="{{ request_id }}">
+<table><tr><th>Recuperar</th><th>Campo</th><th>Atual</th><th>Rascunho</th></tr>{% for field,values in choices.items() %}<tr><td><input type="checkbox" name="fields" value="{{ field }}" aria-label="Recuperar {{ field }}"></td><td>{{ field }}</td><td><pre>{{ values.current if values.current is not none else '' }}</pre></td><td><pre>{{ values.draft if values.draft is not none else '' }}</pre></td></tr>{% endfor %}</table>
+<button>Recuperar campos selecionados</button></form><p><a href="{{ url_for('admin_backups',cpf=draft.cpf) }}">Voltar ao catálogo</a></p></body></html>

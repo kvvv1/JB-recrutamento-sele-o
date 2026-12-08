@@ -35,4 +35,6 @@ app.db
 .hintrc
 app_temp.py
 .env
+private_runtime/
+.pytest_cache/
 

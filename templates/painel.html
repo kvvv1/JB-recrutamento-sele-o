@@ -1172,7 +1172,7 @@
                 .then(response => response.json())
                 .then(data => {
 
-                    console.log("Data de nascimento:", data.data_nasc);
+
 
                     // Preenche os campos do modal com os dados do ticket
                     document.getElementById('edit-ticket-id').value = data.id;
@@ -1191,28 +1191,13 @@
                     // Função auxiliar: tenta normalizar várias representações de data para YYYY-MM-DD
                     function parseDateForInput(raw) {
                         if (!raw) return '';
-                        raw = raw.toString().trim();
-
-                        // Já no formato ISO ou com tempo: 2023-12-01 ou 2023-12-01T12:00:00
-                        let m = raw.match(/(\d{4})-(\d{2})-(\d{2})/);
-                        if (m) return `${m[1]}-${m[2]}-${m[3]}`;
-
-                        // Formato DD/MM/YYYY ou DD-MM-YYYY
-                        m = raw.match(/(\d{2})[\/\-](\d{2})[\/\-](\d{4})/);
-                        if (m) return `${m[3]}-${m[2]}-${m[1]}`;
-
-                        // Tentar criar Date e extrair componentes (fallback)
-                        let d = new Date(raw);
-                        if (!isNaN(d.getTime())) {
-                            let y = d.getFullYear();
-                            let mm = String(d.getMonth() + 1).padStart(2, '0');
-                            let dd = String(d.getDate()).padStart(2, '0');
-                            return `${y}-${mm}-${dd}`;
-                        }
-
-                        // Se não conseguir, retornar string vazia para evitar erro no input date
-                        return '';
+                        const value = String(raw).trim();
+                        let match = /^(\d{4})-(\d{2})-(\d{2})(?:$|T| )/.exec(value);
+                        if (match) return `${match[1]}-${match[2]}-${match[3]}`;
+                        match = /^(\d{2})[\/\-](\d{2})[\/\-](\d{4})$/.exec(value);
+                        return match ? `${match[3]}-${match[2]}-${match[1]}` : '';
                     }
+
 
                     // Tratamento especial para a data de nascimento: define no formato YYYY-MM-DD para o input date
                     document.getElementById('edit-data_nasc').value = parseDateForInput(data.data_nasc);
@@ -2061,46 +2046,7 @@
 
 
         socket.on('new_ticket', function (ticketData) {
-            // Criar um novo elemento de linha para o ticket
-            var newRow = document.createElement('tr');
-            newRow.innerHTML = `
-        <td>${ticketData.ticket_number}</td>
-        <td>${ticketData.name}</td>
-        <td>${ticketData.category}</td>
-        <td class="status status-espera">EM ESPERA</td>
-        <td id="guiche-${ticketData.id}">${ticketData.guiche ? ticketData.guiche : 'Nenhum'}</td>
-        <td>${ticketData.created_at}</td>
-        <td>
-            <form action="/send_tv/${ticketData.id}" method="POST" class="d-inline" onsubmit="sendToTV(event, '${ticketData.id}')">
-                <div class="form-group d-flex align-items-center">
-                    <select name="guiche" id="guiche-select-${ticketData.id}" class="form-control form-control-sm me-2" style="width:auto;" required>
-                        <option value="" disabled></option>
-                        <option value="1">1</option>
-                        <option value="2">2</option>
-                        <option value="3">3 - Vanessa Miranda</option>
-                        <option value="4">4</option>
-                        <option value="5">5 - Priscila Santos</option>
-                        <option value="6">6</option>
-
-                    </select>
-                    <button type="submit" class="btn btn-dark btn-sm me-2">TV</button>
-                </div>
-            </form>
-            <div id="actions-${ticketData.id}" class="d-flex align-items-center visible-actions">
-                <form action="/call_with_alert/${ticketData.id}" method="POST" class="d-inline" onsubmit="callTicket(event, '${ticketData.id}')">
-                    <input type="hidden" name="guiche" id="guiche-input-call-${ticketData.id}" value="">
-                    <button type="submit" class="btn btn-primary btn-sm me-2" onclick="validateAction(event, '${ticketData.id}')">Chamar</button>
-                </form>
-                <form action="/conclude_ticket/${ticketData.id}" method="POST" class="d-inline">
-                    <button type="submit" class="btn btn-success btn-sm me-2" onclick="validateAction(event, '${ticketData.id}')">Concluir</button>
-                </form>
-            </div>
-        </td>
-    `;
-
-            // Adicionar a nova linha no topo da tabela de tickets
-            var ticketList = document.getElementById('ticket-list');
-            ticketList.insertBefore(newRow, ticketList.firstChild);
+            addTicketToWaitingList(ticketData);
         });
 
 
@@ -2262,6 +2208,7 @@
             event.preventDefault(); // 🚀 Evita o recarregamento da página
 
             const dataNascField = document.getElementById('data_nasc');
+            if (this.dataset.submitting === '1') return;
             const dataNascISO = dataNascField ? convertBrazilianToISO(dataNascField.value.trim()) : '';
 
             if (dataNascField) {
@@ -2282,6 +2229,9 @@
 
             document.getElementById('loading-ticket').style.display = 'flex'; // Exibe "Aguarde..."
 
+            this.dataset.submitting = '1';
+            const submitButton = this.querySelector('button[type="submit"]');
+            if (submitButton) submitButton.disabled = true;
             fetch('/create_ticket', {
                 method: 'POST',
                 body: formData
@@ -2306,6 +2256,11 @@
                 })
                 .catch(error => {
                     console.error("Erro ao enviar ticket:", error);
+                    alert('Não foi possível confirmar a emissão. Confira a lista de senhas antes de tentar novamente.');
+                })
+                .finally(() => {
+                    this.dataset.submitting = '0';
+                    if (submitButton) submitButton.disabled = false;
                     document.getElementById('loading-ticket').style.display = 'none';
                 });
         });
@@ -2314,6 +2269,7 @@
             console.log("🆕 Adicionando ticket à lista de espera:", ticket);
 
             let waitingTable = document.getElementById("ticket-list-waiting");
+            if (!waitingTable || waitingTable.querySelector(`tr[data-id="${ticket.id}"]`)) return;
 
             let newRow = document.createElement("tr");
             newRow.setAttribute("data-id", ticket.id);

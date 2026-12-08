@@ -1,0 +1,3 @@
+<!doctype html><html lang="pt-BR"><meta charset="utf-8"><title>Selecionar ficha</title>
+<body><h1>Selecione a ficha</h1><p>Há registros diferentes para este CPF. As informações serão preservadas.</p>
+<ul>{% for candidate in candidates %}<li><a href="{{ url_for('view_form',cpf=cpf,record_id=candidate.id) }}">Ficha {{ candidate.id }} — {{ candidate.nome_completo }}</a> — {{ candidate.last_updated }}</li>{% endfor %}</ul></body></html>

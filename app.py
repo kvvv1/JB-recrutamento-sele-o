@@ -1,3 +1,10 @@
+import logging
+logger = logging.getLogger(__name__)
+from rs_config import ROOT as _RS_ROOT, PRIVATE_DIR as _RS_PRIVATE, connection as _rs_connection
+from rs_forms import FormService as _RSFormService, FormError as _RSFormError, situation as _rs_situation, date_only as _rs_date_only
+from rs_recovery import RecoveryStore as _RSRecoveryStore
+from rs_web import RegistrationHandlers as _RSHandlers, install as _rs_install
+from rs_observability import configure as _rs_observe, tracked_connection as _rs_tracked_connection
 import json
 import logging
 import math
@@ -53,11 +60,11 @@ try:
     from weasyprint import HTML as WeasyHTML  # type: ignore
     HTML = WeasyHTML
     WEASYPRINT_AVAILABLE = True
-    print("WeasyPrint disponível e importado com sucesso.")
+    logger.debug('legacy_event line=%s', 56)
 except Exception as exc:  # pragma: no cover
     WEASYPRINT_AVAILABLE = False
     WEASYPRINT_IMPORT_ERROR = exc
-    print("WeasyPrint não disponível:", exc)
+    logger.debug('legacy_event line=%s', 60)
 # ...rest of the code...
 from flask_login import (
     LoginManager,
@@ -77,16 +84,16 @@ try:
     import eventlet  # type: ignore
     eventlet.monkey_patch()
     async_mode = 'eventlet'
-    print("Usando eventlet como async_mode para SocketIO.")
+    logger.debug('legacy_event line=%s', 80)
 except Exception:
     try:
         from gevent import monkey as gevent_monkey  # type: ignore
         gevent_monkey.patch_all()
         async_mode = 'gevent'
-        print("Usando gevent como async_mode para SocketIO.")
+        logger.debug('legacy_event line=%s', 86)
     except Exception:
         async_mode = None
-        print("Nenhum worker assíncrono detectado; SocketIO definirá async_mode automaticamente.")
+        logger.debug('legacy_event line=%s', 89)
 from markupsafe import Markup
 from openpyxl import Workbook
 from openpyxl.drawing.image import Image
@@ -198,16 +205,16 @@ try:
             PDFKIT_CONFIG = PDFKIT_CONFIGURATION
             PDFKIT_AVAILABLE = True
             logger.info("pdfkit configurado com wkhtmltopdf: %s", WKHTMLTOPDF_CMD)
-            print(f"✅ pdfkit configurado com wkhtmltopdf: {WKHTMLTOPDF_CMD}")
+            logger.debug('legacy_event line=%s', 201)
         except Exception as exc:  # noqa: BLE001
             logger.warning("Falha ao configurar pdfkit: %s", exc)
             PDFKIT_CONFIGURATION = None
             PDFKIT_CONFIG = None
-            print(f"⚠️ Falha ao configurar pdfkit: {exc}")
+            logger.debug('legacy_event line=%s', 206)
 except ImportError as exc:
     PDFKIT_IMPORT_ERROR = exc
     logger.warning("pdfkit indisponível: %s.", exc)
-    print(f"⚠️ pdfkit indisponível: {exc}")
+    logger.debug('legacy_event line=%s', 210)
 
 DEFAULT_PDFKIT_OPTIONS = {
     "page-size": "A4",
@@ -393,7 +400,7 @@ def generate_pdf_from_html(rendered_html: str, output_path: Path) -> str:
                     quiet_env = os.environ.get("PDFKIT_QUIET", "1").lower()
                     if quiet_env in ("0", "false", "no"):
                         options.pop("quiet", None)
-                        print("ℹ️ PDFKIT_QUIET desativado: logs verbosos habilitados para wkhtmltopdf.")
+                        logger.debug('legacy_event line=%s', 396)
 
                     pdfkit.from_string(
                         fixed_html,
@@ -401,7 +408,7 @@ def generate_pdf_from_html(rendered_html: str, output_path: Path) -> str:
                         configuration=PDFKIT_CONFIG,
                         options=options,
                     )
-                    print(f"✅ PDF gerado via pdfkit em: {output_path}")
+                    logger.debug('legacy_event line=%s', 404)
                     return "pdfkit"
                 except Exception as exc2:  # noqa: BLE001
                     logger.warning("Falha ao gerar PDF com pdfkit após tentativa com subprocess: %s", exc2, exc_info=True)
@@ -431,40 +438,16 @@ def ensure_parent_directory(path: Path) -> None:
 
 
 def get_sql_server_connection():
-    connection_string = "DRIVER={ODBC Driver 18 for SQL Server};SERVER=SRVDB01;DATABASE=SistemaRS;UID=sa;PWD=jblimpeza2015;TrustServerCertificate=yes;Encrypt=yes;"
-    return pyodbc.connect(connection_string)
+    return _rs_tracked_connection(_rs_connection)
 
 def get_jbc_connection():
-    connection_string = "DRIVER={ODBC Driver 18 for SQL Server};SERVER=SRVDB01;DATABASE=Jbc ;UID=sa;PWD=jblimpeza2015;TrustServerCertificate=yes;Encrypt=yes;"
-    return pyodbc.connect(connection_string)
+    return _rs_tracked_connection(_rs_connection, secondary=True)
 
 
 
 def format_date(date_value):
 
-    """Format date to DD/MM/YYYY."""
-
-    if not date_value:
-
-        return "Data não disponível"
-
-    try:
-
-        if isinstance(date_value, (datetime.date, datetime.datetime)):
-
-            return date_value.strftime('%d/%m/%Y')
-
-        if isinstance(date_value, str) and '-' in date_value:
-
-            return datetime.datetime.strptime(date_value, '%Y-%m-%d').strftime('%d/%m/%Y')
-
-        return "Formato de data inesperado"
-
-    except Exception as e:
-
-        print(f"Erro ao formatar data: {e} | Valor recebido: {date_value}")
-
-        return "Data inválida"
+    return _rs_date_only(date_value).strftime('%d/%m/%Y') if date_value else 'Data não disponível'
 
 
 
@@ -474,31 +457,13 @@ def format_date(date_value):
 
 def salvar_ficha_log(dados):
 
-    log_dir = "logs"
-
-    if not os.path.exists(log_dir):
-
-        os.makedirs(log_dir)  # Cria a pasta se não existir
+    logger.info('registration_saved fields=%s', len(dados))
 
 
 
-    with open(os.path.join(log_dir, "fichas_salvas.txt"), "a", encoding="utf-8") as f:
+app = Flask(__name__, root_path=str(_RS_ROOT), static_folder=str(_RS_ROOT / 'static'), template_folder=os.environ.get('RS_TEMPLATE_DIR', str(_RS_ROOT / 'templates')))
 
-        f.write(f"\n{'='*50}\n")
-
-        f.write(f"Data/Hora: {datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S')}\n")
-
-        for chave, valor in dados.items():
-
-            f.write(f"{chave}: {valor}\n")
-
-        f.write(f"{'='*50}\n")
-
-
-
-app = Flask(__name__, static_folder='static')
-
-app.config['SECRET_KEY'] = 'secret!'
+app.config['SECRET_KEY'] = os.environ['SECRET_KEY']
 
 app.config['PERMANENT_SESSION_LIFETIME'] = timedelta(hours=2)
 
@@ -725,97 +690,7 @@ def get_dates_for_period(period):
 
 def determinar_situacao(form_data):
 
-    admitido = (form_data.get('admitido') or '').strip().lower()
-
-    avaliacao_rh = (form_data.get('avaliacao_rh') or '').strip().lower()
-
-    sindicancia = (form_data.get('sindicancia') or '').strip().lower()
-
-    avaliacao_gerencia = (form_data.get('avaliacao_gerencia') or '').strip().lower()
-
-
-
-    # 1. Admitido (prioridade máxima)
-
-    if admitido == 'sim':
-
-        return 'Admitido'
-
-    # 1.5. Em processo de admissão (prioridade alta)
-
-    if admitido == 'em processo de admissão':
-
-        return 'Em processo de admissão'
-
-
-
-    # 2. Reprovado RH
-
-    if avaliacao_rh == 'reprovado':
-
-        return 'Reprovado RH'
-
-
-
-    # 3. Reprovado Sindicância
-
-    if avaliacao_rh == 'aprovado' and sindicancia == 'reprovado':
-
-        return 'Reprovado Sindicância'
-
-
-
-    # 4. Reprovado Gerência
-
-    if avaliacao_rh == 'aprovado' and sindicancia == 'aprovado' and avaliacao_gerencia == 'reprovado':
-
-        return 'Reprovado Gerência'
-
-
-
-    # 5. Em Verificação (quando sindicância está em verificação e RH aprovado)
-
-    if avaliacao_rh == 'aprovado' and sindicancia == 'em verificação':
-
-        return 'Em Verificação'
-
-
-
-    # 6. Em Conversa (Gestor)
-
-    if avaliacao_rh == 'aprovado' and sindicancia == 'aprovado' and avaliacao_gerencia == 'em conversa':
-
-        return 'Em Conversa'
-
-
-
-    # 7. Aprovado Gerência
-
-    if avaliacao_rh == 'aprovado' and sindicancia == 'aprovado' and avaliacao_gerencia == 'aprovado':
-
-        return 'Aprovado Gerência'
-
-
-
-    # 8. Aprovado Sindicância (aguardando avaliação gerência)
-
-    if avaliacao_rh == 'aprovado' and sindicancia == 'aprovado' and (avaliacao_gerencia == '' or avaliacao_gerencia is None):
-
-        return 'Aprovado Sindicância'
-
-
-
-    # 9. Aprovado RH (aguardando sindicância)
-
-    if avaliacao_rh == 'aprovado' and (sindicancia == '' or sindicancia is None):
-
-        return 'Aprovado RH'
-
-
-
-    # 10. Não Avaliado (tudo em branco ou não se encaixa nas regras)
-
-    return 'Não Avaliado'
+    return _rs_situation(form_data)
 
 
 
@@ -945,7 +820,7 @@ def sincronizar_banco(cursor, db):
 
     db.commit()
 
-    print(f"[SINCRONIZADOR BANCO] {total_corrigidos} registros corrigidos/sincronizados.")
+    logger.debug('legacy_event line=%s', 948)
 def atualizar_situacao_em_massa(cursor, db):
 
     situacao_map = [
@@ -1125,7 +1000,7 @@ def atualizar_situacao_em_massa(cursor, db):
 
         total_atualizadas += cursor.rowcount
 
-        print(f"Atualizou {cursor.rowcount} registros para situação 'Admitido'")
+        logger.debug('legacy_event line=%s', 1128)
 
 
 
@@ -1153,7 +1028,7 @@ def atualizar_situacao_em_massa(cursor, db):
 
         total_atualizadas += cursor.rowcount
 
-        print(f"Atualizou {cursor.rowcount} registros para situação 'Reprovado RH'")
+        logger.debug('legacy_event line=%s', 1156)
 
 
 
@@ -1183,7 +1058,7 @@ def atualizar_situacao_em_massa(cursor, db):
 
         total_atualizadas += cursor.rowcount
 
-        print(f"Atualizou {cursor.rowcount} registros para situação 'Reprovado Sindicância'")
+        logger.debug('legacy_event line=%s', 1186)
 
 
 
@@ -1215,7 +1090,7 @@ def atualizar_situacao_em_massa(cursor, db):
 
         total_atualizadas += cursor.rowcount
 
-        print(f"Atualizou {cursor.rowcount} registros para situação 'Reprovado Gerência'")
+        logger.debug('legacy_event line=%s', 1218)
 
 
 
@@ -1245,7 +1120,7 @@ def atualizar_situacao_em_massa(cursor, db):
 
         total_atualizadas += cursor.rowcount
 
-        print(f"Atualizou {cursor.rowcount} registros para situação 'Em Verificação'")
+        logger.debug('legacy_event line=%s', 1248)
 
 
 
@@ -1277,7 +1152,7 @@ def atualizar_situacao_em_massa(cursor, db):
 
         total_atualizadas += cursor.rowcount
 
-        print(f"Atualizou {cursor.rowcount} registros para situação 'Em Conversa'")
+        logger.debug('legacy_event line=%s', 1280)
 
 
 
@@ -1309,7 +1184,7 @@ def atualizar_situacao_em_massa(cursor, db):
 
         total_atualizadas += cursor.rowcount
 
-        print(f"Atualizou {cursor.rowcount} registros para situação 'Aprovado Gerência'")
+        logger.debug('legacy_event line=%s', 1312)
 
 
 
@@ -1341,7 +1216,7 @@ def atualizar_situacao_em_massa(cursor, db):
 
         total_atualizadas += cursor.rowcount
 
-        print(f"Atualizou {cursor.rowcount} registros para situação 'Aprovado Sindicância'")
+        logger.debug('legacy_event line=%s', 1344)
 
 
 
@@ -1371,7 +1246,7 @@ def atualizar_situacao_em_massa(cursor, db):
 
         total_atualizadas += cursor.rowcount
 
-        print(f"Atualizou {cursor.rowcount} registros para situação 'Aprovado RH'")
+        logger.debug('legacy_event line=%s', 1374)
 
 
 
@@ -1403,7 +1278,7 @@ def atualizar_situacao_em_massa(cursor, db):
 
         total_atualizadas += cursor.rowcount
 
-        print(f"Atualizou {cursor.rowcount} registros para situação 'Não Avaliado'")
+        logger.debug('legacy_event line=%s', 1406)
 
 
 
@@ -1421,7 +1296,7 @@ def atualizar_situacao_em_massa(cursor, db):
 
         db.rollback()
 
-        print(f"Erro ao atualizar situações: {e}")
+        logger.debug('legacy_event line=%s', 1424)
 
         raise
 
@@ -1429,7 +1304,7 @@ def atualizar_situacao_em_massa(cursor, db):
 
     elapsed_time = time.time() - start_time
 
-    print(f"[OK] Atualizacao de situacao concluida em {elapsed_time:.2f} segundos – {total_atualizadas} registros alterados.")
+    logger.debug('legacy_event line=%s', 1432)
 
 
 
@@ -1649,53 +1524,7 @@ def admin_required(f):
 
 def save_registration_form(ticket_data):
 
-    db = get_sql_server_connection()
-
-    cursor = db.cursor()
-
-
-
-    # Mapeamento dos dados para o formato correto do registration_form no SQL Server
-
-    cursor.execute('''
-
-        INSERT INTO registration_form (
-
-            nome_completo, cpf, cep, endereco, numero, complemento, bairro, cidade, telefone, avaliacao_rh, admitido
-
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-
-    ''', (
-
-        ticket_data['name'],
-
-        ticket_data['cpf'],
-
-        ticket_data['cep'],
-
-        ticket_data['rua'],
-
-        ticket_data['numero'],
-
-        ticket_data['complemento'],
-
-        ticket_data['bairro'],
-
-        ticket_data['cidade'],
-
-        ticket_data['telefones'],
-
-        'APROVADO',  # Valor especificado
-
-        'SIM'        # Valor especificado
-
-    ))
-
-
-
-    db.commit()
-
-    cursor.close()
+    return _rs_handlers.ensure_ticket(ticket_data)
 
 
 
@@ -1703,26 +1532,11 @@ def save_registration_form(ticket_data):
 def load_user(user_id):
 
     db = get_sql_server_connection()
-
-    cursor = db.cursor()
-
-    cursor.execute('SELECT * FROM users WHERE id = ?', (user_id,))
-
-    user_row = cursor.fetchone()
-
-
-
-    if user_row:
-
-        # Acessando os valores pelo índice da tupla no SQL Server
-
-        return User(user_row[0], user_row[1], user_row[2], user_row[3], user_row[4], user_row[5])
-
-
-
-    cursor.close()
-
-    return None
+    try:
+        user_row = db.cursor().execute('SELECT * FROM users WHERE id=?', (user_id,)).fetchone()
+        return User(user_row[0],user_row[1],user_row[2],user_row[3],user_row[4],user_row[5]) if user_row else None
+    finally:
+        db.close()
 
 
 
@@ -1834,7 +1648,7 @@ def login():
 
                     # Avisar no log que precisa atualizar o hash
 
-                    print(f"ATENÇÃO: Senha em texto puro detectada para o usuário {username}. Recomendado atualizar para hash seguro.")
+                    logger.debug('legacy_event line=%s', 1837)
 
 
 
@@ -1866,7 +1680,7 @@ def login():
 
             except Exception as e:
 
-                print(f"Erro na verificação de senha: {str(e)}")
+                logger.debug('legacy_event line=%s', 1869)
 
                 flash('Erro na autenticação. Por favor, contacte o administrador.', 'danger')
 
@@ -1916,7 +1730,7 @@ def log_login(user_id, username):
 
     except Exception as e:
 
-        print(f"Erro ao registrar log de login: {e}")
+        logger.debug('legacy_event line=%s', 1919)
 
 
 
@@ -2006,7 +1820,7 @@ def check_for_lost_forms(user_id):
 
     except Exception as e:
 
-        print(f"Erro ao verificar fichas perdidas: {e}")
+        logger.debug('legacy_event line=%s', 2009)
 
 
 
@@ -2232,7 +2046,7 @@ def gerar_excel(dados, data_inicio, data_fim, tipo='resumo_geral', logo_path='st
 
     except Exception as e:
 
-        print("Erro ao adicionar logo:", e)
+        logger.debug('legacy_event line=%s', 2235)
 
 
 
@@ -2776,9 +2590,9 @@ def painel():
 
     waiting_tickets = db.execute(
 
-        'SELECT * FROM dbo.tickets WHERE status = ? AND CONVERT(DATE, created_at) = ? ORDER BY created_at',
+        'SELECT * FROM dbo.tickets WHERE status = ? AND created_at_dt >= ? AND created_at_dt < DATEADD(day,1,?) ORDER BY created_at',
 
-        ('ESPERA', today)
+        ('ESPERA', today, today)
 
     ).fetchall()
 
@@ -2788,9 +2602,9 @@ def painel():
 
     called_tickets = db.execute(
 
-        'SELECT * FROM dbo.tickets WHERE status = ? AND CONVERT(DATE, called_at) = ? ORDER BY called_at',
+        'SELECT * FROM dbo.tickets WHERE status = ? AND called_at_dt >= ? AND called_at_dt < DATEADD(day,1,?) ORDER BY called_at',
 
-        ('CHAMADO', today)
+        ('CHAMADO', today, today)
 
     ).fetchall()
 
@@ -2800,9 +2614,9 @@ def painel():
 
     concluded_tickets = db.execute(
 
-        'SELECT * FROM dbo.tickets WHERE status = ? AND CONVERT(DATE, concluded_at) = ? ORDER BY concluded_at',
+        'SELECT * FROM dbo.tickets WHERE status = ? AND concluded_at_dt >= ? AND concluded_at_dt < DATEADD(day,1,?) ORDER BY concluded_at',
 
-        ('CONCLUIDO', today)
+        ('CONCLUIDO', today, today)
 
     ).fetchall()
 
@@ -2812,19 +2626,13 @@ def painel():
 
     total_tickets = db.execute(
 
-        'SELECT COUNT(*) FROM dbo.tickets WHERE CONVERT(DATE, created_at) = ?',
+        'SELECT COUNT(*) FROM dbo.tickets WHERE created_at_dt >= ? AND created_at_dt < DATEADD(day,1,?)',
 
-        (today,)
-
-    ).fetchone()[0]
-
-    total_concluido = db.execute(
-
-        'SELECT COUNT(*) FROM dbo.tickets WHERE status = ? AND CONVERT(DATE, concluded_at) = ?',
-
-        ('CONCLUIDO', today)
+        (today, today)
 
     ).fetchone()[0]
+
+    total_concluido = len(concluded_tickets)
 
 
 
@@ -2832,19 +2640,7 @@ def painel():
 
     categories = ['Admissão', 'Demissão', 'Entrevista', 'Agendado', 'Treinamento', 'Documentação', 'Outros']
 
-    counts = {
-
-        category: db.execute(
-
-            'SELECT COUNT(*) FROM dbo.tickets WHERE category = ? AND status = ? AND CONVERT(DATE, created_at) = ?',
-
-            (category, 'ESPERA', today)
-
-        ).fetchone()[0]
-
-        for category in categories
-
-    }
+    counts = {category: sum(1 for ticket in waiting_tickets if ticket.category == category) for category in categories}
 
 
 
@@ -2948,17 +2744,9 @@ def painel():
 
         # Conexão externa para busca adicional
 
-        conn_str = (
+        # Connection settings are loaded from the protected runtime configuration.
 
-            'DRIVER={ODBC Driver 18 for SQL Server};'
-
-            'SERVER=srvdb01;DATABASE=JBC;UID=sa;PWD=jblimpeza2015;'
-
-            'TrustServerCertificate=yes;'
-
-        )
-
-        conn = pyodbc.connect(conn_str)
+        conn = _rs_connection(secondary=True)
 
         cursor = conn.cursor()
 
@@ -3028,75 +2816,7 @@ def get_ticket(ticket_id):
 
     # Conectando ao banco de dados SQL Server
 
-    db = get_sql_server_connection()
-
-    cursor = db.cursor()
-
-
-
-    # Buscando o ticket pelo ID
-
-    cursor.execute('SELECT * FROM dbo.tickets WHERE id = ?', (ticket_id,))
-
-    ticket = cursor.fetchone()
-
-    cursor.close()
-
-
-
-    # Verificando se o ticket foi encontrado
-
-    if ticket:
-
-        # Estrutura de dados com os valores do ticket para enviar ao front-end
-
-        ticket_data = {
-
-            'id': ticket[0],
-
-            'name': ticket[1],
-
-            'category': ticket[2],
-
-            'priority': ticket[10],
-
-            'cpf': ticket[12],
-
-            'cep': ticket[13],
-
-            'rua': ticket[14],
-
-            'numero': ticket[15],
-
-            'complemento': ticket[16],
-
-            'bairro': ticket[17],
-
-            'cidade': ticket[18],
-
-            'telefones': ticket[19],
-
-            'especificacao': ticket[21] if len(ticket) > 21 else None,
-
-            'data_nasc': ticket[23],
-
-            'recruiter': ticket[22] if len(ticket) > 22 else None  # Adicionando o recrutador
-
-
-
-        }
-
-
-
-        # Enviando os dados do ticket para o front-end em formato JSON
-
-        return jsonify(ticket_data)
-
-    else:
-
-        # Se o ticket não for encontrado, retorna um erro 404
-
-        return jsonify({'error': 'Ticket não encontrado'}), 404
+    return _rs_handlers.ticket_get(ticket_id)
 
 
 
@@ -3109,147 +2829,7 @@ def update_ticket():
 
     # Captura os dados do formulário
 
-    ticket_id = request.form.get('ticket_id')
-
-    name = request.form.get('name')
-
-    category = request.form.get('category')
-
-    priority = request.form.get('priority')
-
-    cpf = request.form.get('cpf')
-
-    cep = request.form.get('cep')
-
-    rua = request.form.get('rua')
-
-    numero = request.form.get('numero')
-
-    complemento = request.form.get('complemento')
-
-    bairro = request.form.get('bairro')
-
-    cidade = request.form.get('cidade')
-
-    telefones = request.form.get('telefones')
-
-    especificacao = request.form.get('especificacao', '')
-
-    data_nasc = request.form.get('data_nasc')  # Novo campo
-
-
-
-
-
-    recruiter = None  # Inicializa recrutador como None
-
-    if category == "Agendado":
-
-        recruiter = request.form.get('recruiter')  # Captura o recrutador se a categoria for Agendado
-
-
-
-    db = get_sql_server_connection()  # Conexão ao banco de dados SQL Server
-
-    cursor = db.cursor()
-
-
-
-    # Verifica se o ticket existe
-
-    cursor.execute('SELECT * FROM dbo.tickets WHERE id = ?', (ticket_id,))
-
-    ticket = cursor.fetchone()
-
-
-
-    if ticket:
-
-        # Mapeia manualmente os índices das colunas retornadas pelo banco
-
-        ticket_data = {
-
-            'id': ticket[0],  # Substitua os índices de acordo com a ordem das colunas
-
-            'name': ticket[1],
-
-            'category': ticket[2],
-
-            'ticket_number': ticket[3],
-
-            'cpf': ticket[12],
-
-            'cep': ticket[13],
-
-            'rua': ticket[14],
-
-            'numero': ticket[15],
-
-            'complemento': ticket[16],
-
-            'bairro': ticket[17],
-
-            'cidade': ticket[18],
-
-            'telefones': ticket[19],
-
-            'priority': ticket[10],
-
-            'especificacao': ticket[22],
-
-            'data_nasc': ticket[23],  # Novo campo
-
-            'recruiter': ticket[21]
-
-        }
-
-
-
-        # Verifica se a categoria foi alterada e gera um novo número de ticket
-
-        if ticket_data['category'] != category:
-
-            ticket_number = generate_ticket_number(category)  # Função que gera o número do ticket
-
-        else:
-
-            ticket_number = ticket_data['ticket_number']
-
-
-
-        # Atualiza os dados do ticket, incluindo o recrutador, se for Agendado
-
-        cursor.execute('''
-
-            UPDATE dbo.tickets
-
-            SET name = ?, category = ?, priority = ?, cpf = ?, cep = ?, rua = ?, numero = ?, complemento = ?,
-
-                bairro = ?, cidade = ?, telefones = ?, especificacao = ?, data_nasc = ?, ticket_number = ?, recruiter = ?
-
-            WHERE id = ?
-
-        ''', (name, category, priority, cpf, cep, rua, numero, complemento, bairro, cidade, telefones, especificacao, data_nasc, ticket_number, recruiter, ticket_id))
-
-
-
-        db.commit()
-
-        cursor.close()
-
-
-
-        flash('Ticket atualizado com sucesso!', 'success')
-
-    else:
-
-        cursor.close()
-
-        flash('Ticket não encontrado.', 'danger')
-
-
-
-    return redirect(url_for('painel'))  # Certifique-se de que a rota 'painel' exista
+    return _rs_handlers.ticket_update()
 
 
 @app.route('/export_pdf/<cpf>')
@@ -3266,7 +2846,7 @@ def export_pdf(cpf):
 
     try:
 
-        print("🔹 Início do export_pdf")  # <-- print inicial
+        logger.debug('legacy_event line=%s', 3269)
 
 
 
@@ -3274,13 +2854,13 @@ def export_pdf(cpf):
 
         candidato = cursor.fetchone()
 
-        print("🔹 Resultado do fetchone:", candidato)  # <-- print resultado SQL
+        logger.debug('legacy_event line=%s', 3277)
 
 
 
         if not candidato:
 
-            print("🔹 Candidato não encontrado no banco de dados.")
+            logger.debug('legacy_event line=%s', 3283)
 
             flash("Candidato não encontrado.", "danger")
 
@@ -3292,7 +2872,7 @@ def export_pdf(cpf):
 
         candidato = dict(zip(columns, candidato))
 
-        print("🔹 Dados do candidato como dict:", candidato)  # <-- print dict candidato
+        logger.debug('legacy_event line=%s', 3295)
 
 
 
@@ -3302,15 +2882,15 @@ def export_pdf(cpf):
 
             try:
 
-                print("🔹 Data de nascimento original:", candidato['data_nasc'])
+                logger.debug('legacy_event line=%s', 3305)
 
                 candidato['data_nasc'] = candidato['data_nasc'].strftime('%d/%m/%Y')
 
-                print("🔹 Data de nascimento formatada:", candidato['data_nasc'])
+                logger.debug('legacy_event line=%s', 3309)
 
             except AttributeError as e:
 
-                print("🔹 Erro ao formatar data de nascimento:", e)
+                logger.debug('legacy_event line=%s', 3313)
 
                 candidato['data_nasc'] = "Data inválida"
 
@@ -3318,11 +2898,11 @@ def export_pdf(cpf):
 
         curriculo_path = os.path.join('static', 'uploads', candidato.get('curriculo', '')) if candidato.get('curriculo') else None
 
-        print("🔹 Curriculo path:", curriculo_path)
+        logger.debug('legacy_event line=%s', 3321)
 
 
 
-        logo_url = 'https://jbconservadora.com.br/wp-content/uploads/2020/09/logo-final-jb.png'
+        logo_url = (_RS_ROOT / 'static' / 'images' / 'logo.png').as_uri()
 
         rendered_html = render_template('candidato_template.html', form_data=candidato, logo_url=logo_url)
 
@@ -3332,18 +2912,18 @@ def export_pdf(cpf):
 
         if not os.path.exists(os.path.dirname(ficha_pdf_path)):
 
-            print("🔹 Criando diretório:", os.path.dirname(ficha_pdf_path))
+            logger.debug('legacy_event line=%s', 3335)
 
             os.makedirs(os.path.dirname(ficha_pdf_path))
 
 
 
-        print("🔹 Gerando PDF da ficha...")
+        logger.debug('legacy_event line=%s', 3341)
         try:
             # Usa a função centralizada que tenta pdfkit (wkhtmltopdf) e, se falhar, salva HTML
             ensure_parent_directory(Path(ficha_pdf_path))
             backend = generate_pdf_from_html(rendered_html, Path(ficha_pdf_path))
-            print(f"✅ PDF gerado via {backend} em: {ficha_pdf_path}")
+            logger.debug('legacy_event line=%s', 3346)
         except Exception as e:
             logging.exception("Erro ao gerar PDF: %s", e)
             # Salva HTML como fallback para não perder dados
@@ -3356,13 +2936,13 @@ def export_pdf(cpf):
                 logging.exception("Falha ao salvar HTML de fallback para %s", html_path)
             return redirect(url_for('banco_rs'))
 
-        print("🔹 PDF da ficha gerado:", ficha_pdf_path, "Tamanho:", os.path.getsize(ficha_pdf_path) if os.path.exists(ficha_pdf_path) else 0)
+        logger.debug('legacy_event line=%s', 3359)
 
 
 
         if not os.path.exists(ficha_pdf_path) or os.path.getsize(ficha_pdf_path) == 0:
 
-            print("🔹 ERRO: PDF da ficha não foi gerado corretamente.")
+            logger.debug('legacy_event line=%s', 3365)
 
             flash("Erro ao gerar a ficha do candidato.", "danger")
 
@@ -3380,7 +2960,7 @@ def export_pdf(cpf):
 
             merger.append(file)
 
-        print("🔹 Ficha do candidato anexada ao merger.")
+        logger.debug('legacy_event line=%s', 3383)
 
 
 
@@ -3390,7 +2970,7 @@ def export_pdf(cpf):
 
             try:
 
-                print("🔹 Tentando anexar currículo:", curriculo_path)
+                logger.debug('legacy_event line=%s', 3393)
 
                 with open(curriculo_path, "rb") as f:
 
@@ -3400,17 +2980,17 @@ def export_pdf(cpf):
 
                     merger.append(file)
 
-                print("🔹 Currículo anexado com sucesso.")
+                logger.debug('legacy_event line=%s', 3403)
 
             except Exception as e:
 
-                print("🔹 Erro ao anexar currículo:", e)
+                logger.debug('legacy_event line=%s', 3407)
 
                 flash("O currículo não pôde ser anexado ao PDF.", "warning")
 
         else:
 
-            print("🔹 Currículo não encontrado ou caminho vazio.")
+            logger.debug('legacy_event line=%s', 3413)
 
 
 
@@ -3422,13 +3002,13 @@ def export_pdf(cpf):
 
         merger.close()
 
-        print("🔹 PDF final gerado:", output_pdf_path, "Tamanho:", os.path.getsize(output_pdf_path) if os.path.exists(output_pdf_path) else 0)
+        logger.debug('legacy_event line=%s', 3425)
 
 
 
         if not os.path.exists(output_pdf_path) or os.path.getsize(output_pdf_path) == 0:
 
-            print("🔹 ERRO: PDF final não foi gerado corretamente.")
+            logger.debug('legacy_event line=%s', 3431)
 
             flash("Erro ao mesclar os PDFs.", "danger")
 
@@ -3436,7 +3016,7 @@ def export_pdf(cpf):
 
 
 
-        print("🔹 Tudo pronto! Retornando arquivo para download.")
+        logger.debug('legacy_event line=%s', 3439)
 
         return send_file(output_pdf_path, mimetype='application/pdf',
 
@@ -3446,7 +3026,7 @@ def export_pdf(cpf):
 
     except Exception as e:
 
-        print("🔹 ERRO GERAL:", e)
+        logger.debug('legacy_event line=%s', 3449)
 
         flash(f"Erro ao gerar o PDF do candidato: {e}", "danger")
 
@@ -3456,7 +3036,7 @@ def export_pdf(cpf):
 
     finally:
 
-        print("🔹 Fechando cursor e conexão com o banco.")
+        logger.debug('legacy_event line=%s', 3459)
 
         cursor.close()
 
@@ -3470,773 +3050,7 @@ def export_pdf(cpf):
 @login_required
 def submit_form():
 
-    db = None
-
-    cursor = None
-
-    cpf = None
-
-    novo_id = None
-
-
-
-    try:
-
-        # Captura os dados antes mesmo de estabelecer conexão para casos de erro de conexão
-
-        data = request.form
-
-        curriculo = request.files.get('curriculo')
-
-
-
-        # Extrai o CPF para logs de rastreamento
-
-        cpf = data.get('cpf', '').upper().strip() if data.get('cpf') else 'CPF_NAO_INFORMADO'
-
-
-
-        # Log inicial para rastreamento
-
-        print(f"[{datetime.now()}] Iniciando salvamento para CPF: {cpf}")
-
-
-
-        # Estabelece a conexão com o banco
-
-        try:
-
-            db = get_sql_server_connection()
-
-            if not db:
-
-                raise Exception("Falha ao conectar ao banco de dados SQL Server")
-
-
-
-            cursor = db.cursor()
-
-            if not cursor:
-
-                raise Exception("Falha ao criar cursor para o banco de dados")
-
-        except Exception as conn_error:
-
-            print(f"[{datetime.now()}] ERRO DE CONEXÃO: {str(conn_error)}")
-
-            # Salva em arquivo de log local para recuperação posterior
-
-            _salvar_erro_local(cpf, "ERRO_CONEXAO", str(conn_error), data)
-
-            return jsonify({"success": False, "message": "Erro de conexão com o banco de dados. Os dados foram salvos localmente e serão processados assim que possível."}), 500
-
-
-
-        # Gerenciamento do arquivo de currículo
-
-        curriculo_filename = None
-
-        if curriculo and curriculo.filename:
-
-            try:
-
-                curriculo_filename = secure_filename(curriculo.filename)
-
-                UPLOAD_DIR = os.path.join('static', 'uploads')
-
-                if not os.path.exists(UPLOAD_DIR):
-
-                    os.makedirs(UPLOAD_DIR)
-
-                curriculo.save(os.path.join(UPLOAD_DIR, curriculo_filename))
-
-                print(f"[{datetime.now()}] Currículo salvo: {curriculo_filename}")
-
-            except Exception as upload_error:
-
-                print(f"[{datetime.now()}] Erro ao salvar currículo: {str(upload_error)}")
-
-                # Continue mesmo se o upload falhar
-
-
-
-        # Captura os dados do formulário com validação rigorosa
-
-        form_data = {
-
-            'cpf': cpf,
-
-            'nome_completo': data.get('name', '').upper().strip() if data.get('name') else '',
-
-            'estado_civil': data.get('estado_civil', '').upper().strip() if data.get('estado_civil') else '',
-
-            'cep': data.get('cep', '').strip(),
-
-            'endereco': data.get('endereco', '').upper().strip() if data.get('endereco') else '',
-
-            'numero': data.get('numero', '').strip(),
-
-            'complemento': data.get('complemento', '').upper().strip() if data.get('complemento') else '',
-
-            'bairro': data.get('bairro', '').upper().strip() if data.get('bairro') else '',
-
-            'cidade': data.get('cidade', '').upper().strip() if data.get('cidade') else '',
-
-            'telefone': data.get('telefone', '').strip(),
-
-            'telefone_recado': data.get('telefone_recado', '').strip(),
-
-            'email': data.get('email', '').lower().strip() if data.get('email') else '',
-
-            'estado_nasc': data.get('estado_nasc', '').upper().strip() if data.get('estado_nasc') else '',
-
-            'cidade_nasc': data.get('cidade_nasc', '').upper().strip() if data.get('cidade_nasc') else '',
-
-            'data_nasc': data.get('data_nasc', '').strip(),
-
-            'idade': data.get('idade', '').strip(),
-
-            'numero_filhos': data.get('numero_filhos', '').strip() or None,  # Ajuste para evitar valor padrão incorreto
-
-            'fumante': data.get('fumante', '').upper().strip() if data.get('fumante') else '',
-
-            'bebida': data.get('bebida', '').upper().strip() if data.get('bebida') else '',
-
-            'alergia': data.get('alergia', '').upper().strip() if data.get('alergia') else '',
-
-            'medicamento_constante': data.get('medicamento_constante', '').upper().strip() if data.get('medicamento_constante') else '',
-
-            'qual_medicamento': data.get('qual_medicamento', '').upper().strip() if data.get('qual_medicamento') else '',
-
-            'genero': data.get('genero', '').upper().strip() if data.get('genero') else '',
-
-            'peso': data.get('peso', '').strip(),
-
-            'cor_pele': data.get('cor_pele', '').upper().strip() if data.get('cor_pele') else '',
-
-            'tatuagem': data.get('tatuagem', '').upper().strip() if data.get('tatuagem') else '',
-
-            'perfil': data.get('perfil', '').upper().strip() if data.get('perfil') else '',
-
-            'cargo_indicado': ','.join([item.upper().strip() for item in data.getlist('cargo_indicado')]) if data.getlist('cargo_indicado') else '',
-
-            'cursos_realizados': data.get('cursos_realizados', '').upper().strip() if data.get('cursos_realizados') else '',
-
-            'regioes_preferencia': ','.join([item.upper().strip() for item in data.getlist('regioes_preferencia')]) if data.getlist('regioes_preferencia') else '',
-
-            'disponibilidade_horario': ','.join([item.upper().strip() for item in data.getlist('disponibilidade_horario')]) if data.getlist('disponibilidade_horario') else '',
-
-            'empregos_informais': data.get('empregos_informais', '').upper().strip() if data.get('empregos_informais') else '',
-
-            'avaliacao_rh': data.get('avaliacao_rh', '').strip(),
-
-            'assinatura_rh': data.get('assinatura_rh', '').strip(),
-
-            'avaliacao_gerencia': data.get('avaliacao_gerencia', '').strip(),
-
-            'conhecimento_digitacao': data.get('conhecimento_digitacao', '').strip(),
-
-            'assinatura_gerencia': data.get('assinatura_gerencia', '').strip(),
-
-            'curriculo': curriculo_filename,
-
-            'observacoes': data.get('observacoes', '').upper().strip() if data.get('observacoes') else '',
-
-            'pcd': data.get('pcd', '').strip(),
-
-            'escolaridade': data.get('escolaridade', '').upper().strip() if data.get('escolaridade') else '',
-
-            'motivo_reprovacao_rh': data.get('motivo_reprovacao_rh', '').upper().strip() if data.get('motivo_reprovacao_rh') else '',
-
-            'admitido': data.get('admitido', '').strip(),
-
-            'empresa1': data.get('empresa1', '').upper().strip() if data.get('empresa1') else '',
-
-            'cidade1': data.get('cidade1', '').upper().strip() if data.get('cidade1') else '',
-
-            'funcao1': data.get('funcao1', '').upper().strip() if data.get('funcao1') else '',
-
-            'data_admissao1': data.get('data_admissao1', '').strip(),
-
-            'data_saida1': data.get('data_saida1', '').strip(),
-
-            'motivo_saida1': data.get('motivo_saida1', '').upper().strip() if data.get('motivo_saida1') else '',
-
-            'salario1': data.get('salario1', '').strip(),
-
-            'empresa2': data.get('empresa2', '').upper().strip() if data.get('empresa2') else '',
-
-            'cidade2': data.get('cidade2', '').upper().strip() if data.get('cidade2') else '',
-
-            'funcao2': data.get('funcao2', '').upper().strip() if data.get('funcao2') else '',
-
-            'data_admissao2': data.get('data_admissao2', '').strip(),
-
-            'data_saida2': data.get('data_saida2', '').strip(),
-
-            'motivo_saida2': data.get('motivo_saida2', '').upper().strip() if data.get('motivo_saida2') else '',
-
-            'salario2': data.get('salario2', '').strip(),
-
-            'empresa3': data.get('empresa3', '').upper().strip() if data.get('empresa3') else '',
-
-            'cidade3': data.get('cidade3', '').upper().strip() if data.get('cidade3') else '',
-
-            'funcao3': data.get('funcao3', '').upper().strip() if data.get('funcao3') else '',
-
-            'data_admissao3': data.get('data_admissao3', '').strip(),
-
-            'data_saida3': data.get('data_saida3', '').strip(),
-
-            'motivo_saida3': data.get('motivo_saida3', '').upper().strip() if data.get('motivo_saida3') else '',
-
-            'salario3': data.get('salario3', '').strip(),
-
-            'atividades_empresa1': data.get('atividades_empresa1', '').upper().strip() if data.get('atividades_empresa1') else '',
-
-            'atividades_empresa2': data.get('atividades_empresa2', '').upper().strip() if data.get('atividades_empresa2') else '',
-
-            'atividades_empresa3': data.get('atividades_empresa3', '').upper().strip() if data.get('atividades_empresa3') else '',
-
-            'tempo_permanencia1_anos': data.get('tempo_permanencia1_anos', '').strip(),
-
-            'tempo_permanencia1_meses': data.get('tempo_permanencia1_meses', '').strip(),
-
-            'tempo_permanencia1_dias': data.get('tempo_permanencia1_dias', '').strip(),
-
-            'tempo_permanencia2_anos': data.get('tempo_permanencia2_anos', '').strip(),
-
-            'tempo_permanencia2_meses': data.get('tempo_permanencia2_meses', '').strip(),
-
-            'tempo_permanencia2_dias': data.get('tempo_permanencia2_dias', '').strip(),
-
-            'tempo_permanencia3_anos': data.get('tempo_permanencia3_anos', '').strip(),
-
-            'tempo_permanencia3_meses': data.get('tempo_permanencia3_meses', '').strip(),
-
-            'tempo_permanencia3_dias': data.get('tempo_permanencia3_dias', '').strip()
-
-        }
-
-
-
-        # Adicionando lógica para salvar os checkboxes como booleanos
-
-        # Mapeamento de valores para colunas booleanas
-
-        checkbox_mappings = {
-
-            'disponibilidade_horario': {
-
-                '44H (HORARIO COMERCIAL)': 'horario_comercial',
-
-                '12X36 DIA': 'horario_12x36_dia',
-
-                '12X36 NOITE': 'horario_12x36_noite',
-
-                'FEIRISTA': 'horario_feirista'
-
-            },
-
-            'cargo_indicado': {
-
-                'MANUTENÇÃO': 'cargo_manutencao',
-
-                'ADMINISTRATIVO': 'cargo_administrativo',
-
-                'JOVEM APRENDIZ LIMPEZA': 'cargo_jovem_aprendiz_limpeza',
-
-                'JOVEM APRENDIZ ADMINISTRATIVO': 'cargo_jovem_aprendiz_administrativo',
-
-                'MANOBRISTA': 'cargo_manobrista',
-
-                'RECEPCIONISTA': 'cargo_recepcionista',
-
-                'PORTARIA': 'cargo_portaria',
-
-                'ASG': 'cargo_asg',
-
-                'ZELADORIA': 'cargo_zeladoria',
-
-                'MENSAGEIRO': 'cargo_mensageiro',
-
-                'COPEIRA': 'cargo_copeira',
-
-                'SUPERVISOR PREDIAL': 'cargo_supervisor_predial'
-
-            },
-
-            'regioes_preferencia': {
-
-                'REGIÃO BARREIRO': 'regiao_barreiro',
-
-                'REGIÃO CENTRO SUL': 'regiao_centro_sul',
-
-                'REGIÃO LESTE': 'regiao_leste',
-
-                'REGIÃO NORDESTE': 'regiao_nordeste',
-
-                'REGIÃO NOROESTE': 'regiao_noroeste',
-
-                'REGIÃO NORTE': 'regiao_norte',
-
-                'REGIÃO OESTE': 'regiao_oeste',
-
-                'REGIÃO PAMPULHA': 'regiao_pampulha',
-
-                'REGIÃO VENDA NOVA': 'regiao_venda_nova',
-
-                'REGIÃO BETIM/CONTAGEM': 'regiao_betim_contagem',
-
-                'REGIÃO NOVA LIMA': 'regiao_nova_lima',
-
-                'OUTROS MUNICÍPIOS': 'regiao_outros_municipios'
-
-            }
-
-        }
-
-
-
-        # Processar os checkboxes e salvar como booleanos
-
-        for field, mapping in checkbox_mappings.items():
-
-            selected_values = data.getlist(field)
-
-            for value, column in mapping.items():
-
-                form_data[column] = 1 if value in selected_values else 0
-
-
-
-        # Determinação da situação
-
-        if form_data.get('admitido') == 'Sim':
-
-            form_data['situacao'] = 'Admitido'
-
-        else:
-
-            form_data['situacao'] = 'Não Avaliado'
-
-
-
-        # Normaliza campos de data para o formato YYYY-MM-DD (sem timezone)
-
-        try:
-
-            if form_data.get('data_nasc'):
-
-                raw = str(form_data['data_nasc']).strip()
-
-                try:
-
-                    if "/" in raw:
-
-                        dt = datetime.strptime(raw, '%d/%m/%Y')
-
-                    else:
-
-                        dt = datetime.strptime(raw, '%Y-%m-%d')
-
-                    form_data['data_nasc'] = dt.strftime('%Y-%m-%d')
-
-                except ValueError:
-
-                    pass
-
-        except Exception:
-
-            pass
-
-
-
-        # Backup dos dados do formulário em arquivo local antes de tentar salvar no banco
-
-        # Isso garante que mesmo em falha total, os dados possam ser recuperados
-
-        _salvar_backup_formulario(form_data)
-
-        print(f"[{datetime.now()}] Backup local criado para CPF: {cpf}")
-
-
-
-        # Verificar colunas existentes na tabela para evitar erros
-
-        try:
-
-            cursor.execute("SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME = 'registration_form'")
-
-            column_names = [row[0] for row in cursor.fetchall()]
-
-            if not column_names:
-
-                raise Exception("Erro ao obter colunas da tabela 'registration_form'")
-
-        except Exception as col_error:
-
-            print(f"[{datetime.now()}] ERRO AO OBTER COLUNAS: {str(col_error)}")
-
-            _salvar_erro_local(cpf, "ERRO_COLUNAS", str(col_error), form_data)
-
-            return jsonify({"success": False, "message": "Erro ao verificar estrutura da tabela. Os dados foram salvos localmente e serão processados assim que possível."}), 500
-
-
-
-        # Filtrar o dicionário para incluir apenas colunas que existem na tabela
-
-        form_data_filtered = {k: (v if v is not None else '')
-
-                           for k, v in form_data.items()
-
-                           if k in column_names}
-
-
-
-        # Verificar se o CPF já está cadastrado com retry para casos de problemas temporários
-
-        for tentativa in range(3):  # Tenta até 3 vezes
-
-            try:
-
-                cursor.execute('SELECT id FROM registration_form WHERE cpf = ?', (cpf,))
-
-                existing_entry = cursor.fetchone()
-
-                break
-
-            except Exception as select_error:
-
-                print(f"[{datetime.now()}] ERRO NA VERIFICAÇÃO DE CPF (Tentativa {tentativa+1}/3): {str(select_error)}")
-
-                if tentativa < 2:  # Se não for a última tentativa
-
-                    time.sleep(1)  # Espera 1 segundo antes de tentar novamente
-
-                else:
-
-                    _salvar_erro_local(cpf, "ERRO_VERIFICACAO_CPF", str(select_error), form_data)
-
-                    return jsonify({"success": False, "message": "Erro ao verificar existência de CPF. Os dados foram salvos localmente e serão processados assim que possível."}), 500
-
-
-
-        if not existing_entry:
-
-            if recrutador_bloqueado_para_nova_ficha():
-
-                return jsonify({"success": False, "message": resposta_recrutador_bloqueado_nova_ficha()}), 403
-
-            # Remove `id` antes da inserção para permitir que o SQL Server gere automaticamente
-
-            form_data_filtered.pop('id', None)
-
-
-
-            # Remove `last_updated` se estiver na lista, pois será gerado pelo banco
-
-            colunas_insert = list(form_data_filtered.keys())
-
-            if 'last_updated' in colunas_insert:
-
-                colunas_insert.remove('last_updated')
-
-
-
-            # Log detalhado para depuração
-
-            print(f"[{datetime.now()}] INSERÇÃO - Colunas: {colunas_insert}")
-
-
-
-            # Prepara a query com os placeholders
-
-            placeholders = ', '.join(['?' for _ in colunas_insert])
-
-            valores = [form_data_filtered[col] for col in colunas_insert]
-
-
-
-            # Log detalhado para depuração
-
-            print(f"[{datetime.now()}] INSERÇÃO - Quantidade de valores: {len(valores)}")
-
-
-
-            # Query de inserção
-
-            insert_query = f'''
-
-                INSERT INTO registration_form ({colunas_insert}, created_at, last_updated)
-
-                VALUES ({placeholders}, GETDATE(), GETDATE())
-
-            '''
-
-
-
-            # Executa a inserção com retry para casos de falha temporária
-
-            for tentativa in range(3):  # Tenta até 3 vezes
-
-                try:
-
-                    print(f"[{datetime.now()}] Tentativa {tentativa+1}/3 de execução da query de inserção")
-
-                    cursor.execute(insert_query, valores)
-
-
-
-                    # Recupera o ID gerado automaticamente
-
-                    cursor.execute("SELECT SCOPE_IDENTITY()")
-
-                    novo_id = cursor.fetchone()[0]
-
-
-
-                    # Log para depuração
-
-                    print(f"[{datetime.now()}] SUCESSO - Novo ID gerado: {novo_id}")
-
-
-
-                    # Teste de verificação para confirmar que o registro foi realmente inserido
-
-                    cursor.execute('SELECT id FROM registration_form WHERE cpf = ?', (cpf,))
-
-                    verify_entry = cursor.fetchone()
-
-
-
-                    if verify_entry:
-
-                        print(f"[{datetime.now()}] VERIFICAÇÃO BEM-SUCEDIDA - ID na tabela: {verify_entry[0]}")
-
-                        break
-
-                    else:
-
-                        raise Exception("Registro não encontrado após inserção")
-
-
-
-                except Exception as insert_error:
-
-                    print(f"[{datetime.now()}] ERRO NA INSERÇÃO (Tentativa {tentativa+1}/3): {str(insert_error)}")
-
-                    if tentativa < 2:  # Se não for a última tentativa
-
-                        time.sleep(1)  # Espera 1 segundo antes de tentar novamente
-
-                    else:
-
-                        raise  # Re-lança a exceção se for a última tentativa
-
-
-
-            # LOG DE SUCESSO NO BANCO
-
-            try:
-
-                cursor.execute('''
-
-                    INSERT INTO log_salvamentos (cpf, acao, mensagem, data_hora)
-
-                    VALUES (?, ?, ?, CURRENT_TIMESTAMP)
-
-                ''', (cpf, "SUCESSO", "Novo cadastro realizado com sucesso! ID: {novo_id}"))
-
-            except Exception as log_error:
-
-                print(f"Erro ao registrar log de sucesso: {log_error}")
-
-                # Continua mesmo se o log falhar, já que o registro principal foi criado
-
-
-
-        # Se admitido = "Sim", duplicar no banco de admitidos
-
-        if form_data.get('admitido') == 'Sim':
-
-            try:
-
-                cursor.execute('SELECT nome_completo FROM registration_form WHERE cpf = ?', (cpf,))
-
-                candidato = cursor.fetchone()
-
-                if candidato:
-
-                    # Verifica se já existe na tabela de admitidos
-
-                    cursor.execute('SELECT id FROM admitidos WHERE nome_completo = ?', (candidato[0],))
-
-                    admitido_existente = cursor.fetchone()
-
-
-
-                    if not admitido_existente:
-
-                        # Obter o próximo ID para a tabela admitidos
-
-                        cursor.execute('SELECT ISNULL(MAX(id), 0) + 1 FROM admitidos')
-
-                        novo_id_admitidos = cursor.fetchone()[0]
-
-
-
-                        cursor.execute('''
-
-                            INSERT INTO admitidos (id, nome_completo, admitido, data_admissao)
-
-                            VALUES (?, ?, ?, CURRENT_TIMESTAMP)
-
-                        ''', (novo_id_admitidos, candidato[0], 'Sim'))
-
-            except Exception as e:
-
-                print(f"Erro ao registrar admitido: {e}")
-
-                # Continue mesmo se esta parte falhar, pois o registro principal já foi criado
-
-
-
-        # Registro de log também em arquivo (opcional)
-
-        try:
-
-            salvar_ficha_log(form_data)
-
-            print(f"Log em arquivo salvo com sucesso")
-
-        except Exception as log_error:
-
-            print(f"Erro ao salvar log em arquivo: {log_error}")
-
-            # Continua mesmo com erro de log
-
-        # Commit final das alterações
-
-        db.commit()
-
-        print(f"Commit finalizado com sucesso para CPF: {cpf}")
-
-
-
-        # Depois do commit bem-sucedido, remove o backup local se existir
-
-        _remover_backup_formulario(cpf)
-
-
-
-        return jsonify({"success": True, "message": "Cadastro realizado com sucesso!"})
-
-
-
-    except Exception as e:
-
-        # Realiza rollback se possível
-
-        if db:
-
-            try:
-
-                db.rollback()
-
-                print(f"Rollback realizado com sucesso")
-
-            except Exception as rollback_error:
-
-                print(f"Erro ao fazer rollback: {rollback_error}")
-
-
-
-        erro_msg = str(e)
-
-        print(f"ERRO GRAVE ao inserir no banco de dados: {erro_msg}")
-
-
-
-        # Armazena detalhes técnicos adicionais para depuração
-
-        import traceback
-
-        traceback_str = traceback.format_exc()
-
-        print(f"Traceback completo: {traceback_str}")
-
-
-
-        # Salva o erro em backup local para tentativa posterior
-
-        _salvar_erro_local(cpf, "ERRO_GERAL", f"{erro_msg}\n{traceback_str}", form_data if 'form_data' in locals() else request.form.to_dict())
-
-
-
-        # Tenta registrar o erro no banco de dados
-
-        try:
-
-            if cursor and cpf:
-
-                cursor.execute('''
-
-                    INSERT INTO log_salvamentos (cpf, acao, mensagem, data_hora)
-
-                    VALUES (?, ?, ?, CURRENT_TIMESTAMP)
-
-                ''', (cpf, "ERRO", erro_msg[:950]))  # Limita tamanho da mensagem para evitar erros
-
-                db.commit()
-
-                print(f"Log de erro registrado no banco de dados")
-
-        except Exception as log_error:
-
-            print(f"Erro ao registrar erro no banco: {log_error}")
-
-
-
-        return jsonify({
-
-            "success": False,
-
-            "message": "Erro ao realizar o cadastro! Os dados foram salvos localmente e serão processados em breve.",
-
-            "error": erro_msg
-
-        }), 400
-
-
-
-    finally:
-
-        # Garante fechamento de recursos
-
-        if cursor:
-
-            try:
-
-                cursor.close()
-
-                print(f"Cursor fechado com sucesso")
-
-            except:
-
-                pass
-
-        if db:
-
-            try:
-
-                db.close()
-
-                print(f"Conexão fechada com sucesso")
-
-            except:
-
-                pass
+    return _rs_handlers.save(action='SUBMIT')
 
 
 
@@ -4274,7 +3088,7 @@ def _salvar_backup_formulario(dados):
 
     except Exception as e:
 
-        print(f"Erro ao salvar backup: {e}")
+        logger.debug('legacy_event line=%s', 4277)
 
         return False
 
@@ -4302,7 +3116,7 @@ def _remover_backup_formulario(cpf):
 
     except Exception as e:
 
-        print(f"Erro ao remover backup: {e}")
+        logger.debug('legacy_event line=%s', 4305)
 def _salvar_erro_local(cpf, tipo_erro, mensagem, dados):
 
     """Salva detalhes de erro em arquivo local para recuperação posterior"""
@@ -4349,7 +3163,7 @@ def _salvar_erro_local(cpf, tipo_erro, mensagem, dados):
 
     except Exception as e:
 
-        print(f"Erro ao salvar registro de erro: {e}")
+        logger.debug('legacy_event line=%s', 4352)
 
         return False
 
@@ -4367,11 +3181,11 @@ def banco_rs():
 
 
 
-    sincronizar_banco(cursor, db)
+    # Situations are persisted on actual edits, never by opening a list.
 
     # Atualiza situações em massa
 
-    atualizar_situacao_em_massa(cursor, db)
+    # No full-table UPDATE on a GET request.
 
 
 
@@ -4515,15 +3329,15 @@ def banco_rs():
 
     if sort == 'date_asc':
 
-        order_by_clause = 'ORDER BY created_at ASC'
+        order_by_clause = 'ORDER BY created_at ASC, id ASC'
 
     elif sort == 'date_desc':
 
-        order_by_clause = 'ORDER BY created_at DESC'
+        order_by_clause = 'ORDER BY created_at DESC, id DESC'
 
     else:
 
-        order_by_clause = 'ORDER BY created_at DESC'  # Padrão
+        order_by_clause = 'ORDER BY created_at DESC, id DESC'  # Padrão
 
 
 
@@ -5298,314 +4112,13 @@ def inscription():
 def view_or_fill_inscription(id):
 
     db = get_sql_server_connection()
-
-    cursor = db.cursor()
-
-
-
-    # Busca o ticket associado ao ID fornecido
-
-    cursor.execute('SELECT * FROM tickets WHERE id = ?', (id,))
-
-    ticket = cursor.fetchone()
-
-    if not ticket:
-
-        cursor.close()
-
-        return f"Ticket não encontrado para o ID: {id}", 404
-
-
-
-    cpf = ticket[12]  # CPF na coluna 12 do SQL Server
-
-
-
-    # Inicializa o dicionário form_data
-
-    form_data = {
-
-        'nome_completo': '',
-
-        'endereco': '',
-
-        'numero': '',
-
-        'complemento': '',
-
-        'cep': '',
-
-        'estado': '',
-
-        'cidade': '',
-
-        'bairro': '',
-
-        'cpf': cpf
-
-    }
-
-
-
-    # Busca a ficha de inscrição na tabela registration_form usando o CPF do ticket
-
-    cursor.execute('SELECT * FROM registration_form WHERE cpf = ?', (cpf,))
-
-    registration_form = cursor.fetchone()
-
-    if registration_form:
-
-        form_data.update({
-
-            'nome_completo': registration_form[2],
-
-            'cep': registration_form[5],
-
-            'endereco': registration_form[6],
-
-            'numero': registration_form[7],
-
-            'complemento': registration_form[8],
-
-            'bairro': registration_form[9],
-
-            'cidade': registration_form[10],
-
-            'estado': registration_form[11]
-
-        })
-
-    else:
-
-        cursor.close()
-
-        return f"Ficha não encontrada para o CPF: {cpf}", 404
-
-
-
-    # Lógica adicional para buscar dados de um banco externo
-
     try:
-
-        conn_str = (
-
-            'DRIVER={ODBC Driver 18 for SQL Server};'
-
-            'SERVER=srvdb01;DATABASE=JBC;UID=sa;PWD=jblimpeza2015;'
-
-            'TrustServerCertificate=yes;'
-
-        )
-
-        conn = pyodbc.connect(conn_str)
-
-        ext_cursor = conn.cursor()
-
-        ext_cursor.execute('''
-
-            SELECT pe_nome, pe_cep, pe_logradouro_end, pe_numero_end, pe_complemento_end, pe_bairro_end, pe_cidade_end
-
-            FROM dbo.fo_pessoa
-
-            WHERE pe_cpf = ?
-
-        ''', (cpf,))
-
-        external_data = ext_cursor.fetchone()
-
-        conn.close()
-
-    except Exception as e:
-
-        external_data = None
-
-        print(f"Erro ao conectar ao banco de dados externo: {e}")
-
-
-
-    # Atualiza form_data com dados externos, se existirem
-
-    if external_data:
-
-        form_data.update({
-
-            'nome_completo': external_data[0] if external_data[0] else '',
-
-            'endereco': external_data[1] if external_data[1] else '',
-
-            'numero': external_data[2] if external_data[2] else '',
-
-            'complemento': external_data[3] if external_data[3] else '',
-
-            'cep': external_data[4] if external_data[4] else '',
-
-            'estado': external_data[5] if external_data[5] else '',
-
-            'cidade': external_data[6] if external_data[6] else '',
-
-            'bairro': external_data[7] if external_data[7] else ''
-
-        })
-
-
-
-    if request.method == 'POST':
-
-        data = request.form
-
-        try:
-
-            # Verifica se o registro existe para determinar se é uma inserção ou atualização
-
-            cursor.execute('SELECT cpf FROM registration_form WHERE cpf = ?', (data['cpf'],))
-
-            existing_entry = cursor.fetchone()
-
-
-
-            if existing_entry:
-
-                # Atualiza registro existente
-
-                update_query = '''
-
-                    UPDATE registration_form
-
-                    SET nome_completo = ?, cep = ?, endereco = ?, numero = ?, complemento = ?, bairro = ?, cidade = ?, estado_nasc = ?,
-
-                        telefone = ?, telefone_recado = ?, cidade_nasc = ?, data_nasc = ?, idade = ?, numero_filhos = ?, filhos = ?,
-
-                        estado_civil = ?, fumante = ?, bebida = ?, alergia = ?, medicamento_constante = ?, qual_medicamento = ?,
-
-                        medicamento_uso_constante = ?, genero = ?, peso = ?, cor_pele = ?, tatuagem = ?, perfil = ?,
-
-                        cargo_indicado = ?, identidade = ?, cursos_realizados = ?, regioes_preferencia = ?, disponibilidade_horario = ?,
-
-                        empresa1 = ?, cidade1 = ?, funcao1 = ?, data_admissao1 = ?, data_saida1 = ?, motivo_saida1 = ?, salario1 = ?,
-
-                        empresa2 = ?, cidade2 = ?, funcao2 = ?, data_admissao2 = ?, data_saida2 = ?, motivo_saida2 = ?, salario2 = ?,
-
-                        empresa3 = ?, cidade3 = ?, funcao3 = ?, data_admissao3 = ?, data_saida3 = ?, motivo_saida3 = ?, salario3 = ?,
-
-                        empregos_informais = ?, nome_entrevistador = ?, avaliacao_rh = ?, assinatura_rh = ?, avaliacao_gerencia = ?,
-
-                        assinatura_gerencia = ?, rota_trabalho = ?, curriculo = ?, situacao = ?, last_updated = GETDATE()
-
-                    WHERE cpf = ?
-
-                '''
-
-                cursor.execute(update_query, (
-
-                    data['nome_completo'], data.get('cep'), data.get('endereco'), data.get('numero'), data.get('complemento'),
-
-                    data.get('bairro'), data.get('cidade'), data.get('estado'), data.get('telefone'), data.get('telefone_recado'), data.get('cidade_nasc'),
-
-                    data.get('data_nasc'), data.get('idade'), data.get('numero_filhos'), data.get('filhos'), data.get('estado_civil'),
-
-                    data.get('fumante'), data.get('bebida'), data.get('alergia'), data.get('medicamento_constante'), data.get('qual_medicamento'),
-
-                    data.get('medicamento_constante'), data.get('genero'), data.get('peso'), data.get('cor_pele'), data.get('tatuagem'),
-
-                    data.get('perfil'), data.get('cargo_indicado'), data.get('identidade'), data.get('cursos_realizados'), data.get('regioes_preferencia'),
-
-                    data.get('disponibilidade_horario'), data.get('empresa1'), data.get('cidade1'), data.get('funcao1'), data.get('data_admissao1'),
-
-                    data.get('data_saida1'), data.get('motivo_saida1'), data.get('salario1'), data.get('empresa2'), data.get('cidade2'),
-
-                    data.get('funcao2'), data.get('data_admissao2'), data.get('data_saida2'), data.get('motivo_saida2'), data.get('salario2'),
-
-                    data.get('empresa3'), data.get('cidade3'), data.get('funcao3'), data.get('data_admissao3'), data.get('data_saida3'),
-
-                    data.get('motivo_saida3'), data.get('salario3'), data.get('empregos_informais'), data.get('nome_entrevistador'),
-
-                    data.get('avaliacao_rh'), data.get('assinatura_rh'), data.get('avaliacao_gerencia'), data.get('assinatura_gerencia'),
-
-                    data.get('rota_trabalho'), data.get('curriculo'), data.get('situacao'), data['cpf']
-
-                ))
-
-            else:
-
-                # Insere novo registro
-
-                insert_query = '''
-
-                    INSERT INTO registration_form (
-
-                        cpf, nome_completo, cep, endereco, numero, complemento, bairro, cidade, estado_nasc, telefone, telefone_recado,
-
-                        cidade_nasc, data_nasc, idade, numero_filhos, filhos, estado_civil, fumante, bebida, alergia,
-
-                        medicamento_constante, qual_medicamento, medicamento_uso_constante, genero, peso, cor_pele, tatuagem,
-
-                        perfil, cargo_indicado, identidade, cursos_realizados, regioes_preferencia, disponibilidade_horario,
-
-                        empresa1, cidade1, funcao1, data_admissao1, data_saida1, motivo_saida1, salario1, empresa2, cidade2,
-
-                        funcao2, data_admissao2, data_saida2, motivo_saida2, salario2, empresa3, cidade3, funcao3, data_admissao3,
-
-                        data_saida3, motivo_saida3, salario3, empregos_informais, nome_entrevistador, avaliacao_rh, assinatura_rh,
-
-                        avaliacao_gerencia, assinatura_gerencia, rota_trabalho, curriculo, situacao, created_at, last_updated
-
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, GETDATE(), GETDATE())
-
-                '''
-
-                cursor.execute(insert_query, (
-
-                    data['cpf'], data['nome_completo'], data.get('cep'), data.get('endereco'), data.get('numero'), data.get('complemento'),
-
-                    data.get('bairro'), data.get('cidade'), data.get('estado'), data.get('telefone'), data.get('telefone_recado'), data.get('cidade_nasc'), data.get('data_nasc'),
-
-                    data.get('idade'), data.get('numero_filhos'), data.get('filhos'), data.get('estado_civil'), data.get('fumante'), data.get('bebida'),
-
-                    data.get('alergia'), data.get('medicamento_constante'), data.get('qual_medicamento'), data.get('medicamento_constante'), data.get('genero'),
-
-                    data.get('peso'), data.get('cor_pele'), data.get('tatuagem'), data.get('perfil'), data.get('cargo_indicado'), data.get('identidade'),
-
-                    data.get('cursos_realizados'), data.get('regioes_preferencia'), data.get('disponibilidade_horario'), data.get('empresa1'), data.get('cidade1'),
-
-                    data.get('funcao1'), data.get('data_admissao1'), data.get('data_saida1'), data.get('motivo_saida1'), data.get('salario1'), data.get('empresa2'),
-
-                    data.get('cidade2'), data.get('funcao2'), data.get('data_admissao2'), data.get('data_saida2'), data.get('motivo_saida2'), data.get('salario2'),
-
-                    data.get('empresa3'), data.get('cidade3'), data.get('funcao3'), data.get('data_admissao3'), data.get('data_saida3'), data.get('motivo_saida3'),
-
-                    data.get('salario3'), data.get('empregos_informais'), data.get('nome_entrevistador'), data.get('avaliacao_rh'), data.get('assinatura_rh'),
-
-                    data.get('avaliacao_gerencia'), data.get('assinatura_gerencia'), data.get('rota_trabalho'), data.get('curriculo'), data.get('situacao')
-
-                ))
-
-
-
-            db.commit()
-
-            cursor.close()
-
-
-
-        except Exception as e:
-
-            db.rollback()
-
-            cursor.close()
-
-            print(f"Erro ao salvar no banco de dados: {e}")
-
-            return f"Erro ao salvar no banco de dados: {str(e)}", 500
-
-
-
-        return redirect(url_for('sistema_rs'))
-
-
-
-    cursor.close()
-
-    return render_template('view_or_fill_inscription.html', ticket=ticket, form_data=form_data)
+        ticket = db.cursor().execute('SELECT cpf FROM tickets WHERE id=?', (id,)).fetchone()
+        if not ticket:
+            abort(404)
+        return _rs_handlers.view(ticket[0])
+    finally:
+        db.close()
 @app.route('/admin/manage_users', methods=['GET', 'POST'])
 @login_required
 def manage_users():
@@ -5696,59 +4209,7 @@ def manage_users():
 
 def manage_candidates():
 
-    db = get_sql_server_connection()
-
-    cursor = db.cursor()
-
-
-
-    if request.method == 'POST':
-
-        candidate_id = request.form['candidate_id']
-
-        new_status = request.form['status']
-
-        rejection_reason = request.form.get('rejection_reason', '')
-
-
-
-        if new_status == "REPROVADO" and not rejection_reason:
-
-            flash("Motivo da reprovação é obrigatório para candidatos reprovados.", "danger")
-
-            return redirect(url_for('manage_candidates'))
-
-
-
-        cursor.execute('''
-
-            UPDATE registration_form
-
-            SET status = ?, rejection_reason = ?
-
-            WHERE id = ?
-
-        ''', (new_status, rejection_reason if new_status == "REPROVADO" else None, candidate_id))
-
-        db.commit()
-
-
-
-        flash("Situação do candidato atualizada com sucesso!", "success")
-
-        return redirect(url_for('manage_candidates'))
-
-
-
-    cursor.execute('SELECT * FROM registration_form')
-
-    candidates = cursor.fetchall()
-
-    cursor.close()
-
-
-
-    return render_template('manage_candidates.html', candidates=candidates)
+    return redirect(url_for('banco_rs')) if request.method == 'GET' else _rs_handlers.error(__import__('rs_forms').FormError('reload_required', 'Abra a ficha completa para editar com controle de versão.', 409))
 def user_logs():
 
     if not current_user.is_admin:
@@ -5969,7 +4430,7 @@ def verify_cpf():
 
 
 
-    print(f"Verificando CPF: {cpf} na categoria: {category}")  # Log para depuração
+    logger.debug('legacy_event line=%s', 5972)
 
 
 
@@ -6005,7 +4466,7 @@ def verify_cpf():
 
         if ticket_data:
 
-            print(f"CPF encontrado na tabela 'tickets' para a categoria {category}")  # Log para depuração
+            logger.debug('legacy_event line=%s', 6008)
 
 
 
@@ -6097,17 +4558,9 @@ def verify_cpf():
 
         # Caso o CPF não seja encontrado na tabela 'tickets', verificar no banco externo
 
-        conn_str = (
+        # Connection settings are loaded from the protected runtime configuration.
 
-            'DRIVER={ODBC Driver 18 for SQL Server};'
-
-            'SERVER=srvdb01;DATABASE=JBC;UID=sa;PWD=jblimpeza2015;'
-
-            'TrustServerCertificate=yes;'
-
-        )
-
-        conn = pyodbc.connect(conn_str)
+        conn = _rs_connection(secondary=True)
 
         ext_cursor = conn.cursor()
 
@@ -6163,7 +4616,7 @@ def verify_cpf():
 
     except pyodbc.Error as e:
 
-        print(f"Erro ao verificar CPF: {e}")
+        logger.debug('legacy_event line=%s', 6166)
 
         response_data = {
 
@@ -6267,17 +4720,9 @@ def verify_external_cpf(cpf, category):
 
     """
 
-    conn_str = (
+    # Connection settings are loaded from the protected runtime configuration.
 
-        'DRIVER={ODBC Driver 18 for SQL Server};'
-
-        'SERVER=srvdb01;DATABASE=JBC;UID=sa;PWD=jblimpeza2015;'
-
-        'TrustServerCertificate=yes;'
-
-    )
-
-    conn = pyodbc.connect(conn_str)
+    conn = _rs_connection(secondary=True)
 
     ext_cursor = conn.cursor()
 
@@ -6337,7 +4782,7 @@ def verify_external_cpf(cpf, category):
 
     except pyodbc.Error as e:
 
-        print(f"Erro no banco de dados externo: {e}")
+        logger.debug('legacy_event line=%s', 6340)
 
         return {'success': False, 'message': f"Erro no banco externo: {str(e)}"}
 
@@ -6424,7 +4869,7 @@ def verify_cpf_modal():
 
     if ticket_data:
 
-        print("CPF encontrado na tabela 'tickets'")  # Log para depuração
+        logger.debug('legacy_event line=%s', 6427)
 
 
 
@@ -6540,17 +4985,9 @@ def verify_cpf_modal():
 
     # Se o CPF não for encontrado em nenhum dos bancos internos, verificar no banco externo
 
-    conn_str = (
+    # Connection settings are loaded from the protected runtime configuration.
 
-        'DRIVER={ODBC Driver 18 for SQL Server};'
-
-        'SERVER=srvdb01;DATABASE=JBC;UID=sa;PWD=jblimpeza2015;'
-
-        'TrustServerCertificate=yes;'
-
-    )
-
-    conn = pyodbc.connect(conn_str)
+    conn = _rs_connection(secondary=True)
 
     ext_cursor = conn.cursor()
 
@@ -6611,14 +5048,17 @@ def create_ticket():
     # Inicialize o cursor como None para evitar problemas no bloco finally
 
     cursor = None
+    db = None
 
     try:
 
         # Obtendo os dados do formulário
 
-        category = request.form['category']
+        category = request.form.get('category', '').strip()
 
-        name = request.form['name']
+        name = request.form.get('name', '').strip()
+        if not category or not name:
+            return jsonify(success=False, code='validation', message='Informe a categoria e o nome completo.'), 400
 
         cpf = request.form.get('cpf')
 
@@ -6638,7 +5078,7 @@ def create_ticket():
 
         if cpf and not cpf.isdigit():
 
-            return f"CPF inválido: {cpf}. Deve conter apenas números.", 400
+            return jsonify(success=False, code='validation', message='CPF inválido.'), 400
 
 
 
@@ -6648,9 +5088,9 @@ def create_ticket():
 
             priority = int(request.form['priority'])
 
-        except ValueError:
+        except (ValueError, KeyError):
 
-            return "Prioridade inválida. Deve ser um número.", 400
+            return jsonify(success=False, code='validation', message='Prioridade inválida. Deve ser um número.'), 400
 
 
 
@@ -6664,7 +5104,7 @@ def create_ticket():
 
             except ValueError:
 
-                return "Data de nascimento inválida. Use o formato YYYY-MM-DD.", 400
+                return jsonify(success=False, code='validation', message='Data de nascimento inválida. Use o formato YYYY-MM-DD.'), 400
 
 
 
@@ -6682,7 +5122,6 @@ def create_ticket():
 
         telefones = request.form['telefones']
 
-        ticket_number = generate_ticket_number(category)
 
 
 
@@ -6700,6 +5139,11 @@ def create_ticket():
 
         cursor = db.cursor()
 
+        # Allocate the number and IDs in the same transaction for concurrent requests.
+        cursor.execute("DECLARE @r int; EXEC @r=sp_getapplock @Resource='rs:ticket-create',@LockMode='Exclusive',@LockOwner='Transaction',@LockTimeout=5000; SELECT @r")
+        if cursor.fetchone()[0] < 0:
+            raise _RSFormError('busy', 'Emissão de senha ocupada. Tente novamente em alguns segundos.', 503)
+        ticket_number = generate_ticket_number(category, cursor=cursor)
         created_at = datetime.now(BRASILIA_TZ).strftime('%Y-%m-%d %H:%M:%S')
 
 
@@ -6772,25 +5216,15 @@ def create_ticket():
 
                                  status, cpf, cep, rua, numero, complemento, bairro, cidade, telefones, recruiter, especificacao, data_nasc)
 
-            OUTPUT Inserted.id
-
             VALUES (?, ?, ?, ?, ?, ?, 'RH', ?, 'ESPERA', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 
         ''', (next_ticket_id, name, category, ticket_number, created_at, priority, created_at, cpf, cep, rua, numero, complemento, bairro, cidade, telefones, recruiter, especificacao, data_nasc))
 
 
 
-        # Recupera o ID do ticket diretamente da execução do comando
-
-        ticket_id_row = cursor.fetchone()
-
-        if ticket_id_row:
-
-            ticket_id = ticket_id_row[0]
-
-        else:
-
-            raise ValueError("Erro ao gerar o ID do ticket. Verifique a configuração do banco de dados.")
+        # IDs are explicitly allocated above. OUTPUT without INTO is incompatible
+        # with the enabled ticket-date trigger on SQL Server 2008.
+        ticket_id = next_ticket_id
 
 
 
@@ -6816,7 +5250,7 @@ def create_ticket():
             })
         except Exception as ficha_err:
             # Não interrompe o fluxo do ticket se a ficha falhar
-            print(f"[CREATE_TICKET] Aviso ao garantir ficha para CPF {cpf}: {ficha_err}")
+            logger.warning('ticket_registration_link_failed type=%s operation=%s', type(ficha_err).__name__, g.rs_request_id)
 
         # Emissão do evento para adicionar o ticket em tempo real
         socketio.emit('new_ticket', {
@@ -6837,9 +5271,7 @@ def create_ticket():
 
             db.rollback()
 
-        print(f"Erro ao criar o ticket: {e}")
-
-        return "Erro ao criar o ticket. Verifique o log do servidor.", 500
+        return _rs_handlers.error(e)
 
     finally:
 
@@ -6849,6 +5281,8 @@ def create_ticket():
 
             cursor.close()
 
+        if db:
+            db.close()
 
 
     # Redireciona para o painel após o sucesso
@@ -8545,9 +6979,9 @@ def exportar_relatorio_situacao():
 
     # Executar a consulta e obter os resultados
 
-    connection_string = 'DRIVER={ODBC Driver 18 for SQL Server};SERVER=srvdb01;DATABASE=SistemaRS;UID=sa;PWD=jblimpeza2015;TrustServerCertificate=yes;'
+    # Connection settings are loaded from the protected runtime configuration.
 
-    conn = pyodbc.connect(connection_string)
+    conn = _rs_connection(secondary=False)
 
 
 
@@ -9908,107 +8342,7 @@ def historico_completo():
     return render_template('historico_completo.html', tickets=tickets_list)
 def save_registration_form_from_ticket(ticket):
 
-    db = get_sql_server_connection()
-
-    cursor = db.cursor()
-
-
-
-    # Captura os dados do ticket e mapeia para a estrutura da tabela registration_form
-
-    form_data = {
-
-        'cpf': ticket['cpf'].upper() if ticket['cpf'] else '',
-
-        'nome_completo': ticket['name'].upper() if ticket['name'] else '',
-
-        'cargo_pretendido': ticket['category'].upper() if ticket['category'] else '',
-
-        'cep': ticket['cep'] if ticket['cep'] else '',
-
-        'endereco': ticket['rua'].upper() if ticket['rua'] else '',
-
-        'numero': ticket['numero'] if ticket['numero'] else '',
-
-        'complemento': ticket['complemento'].upper() if ticket['complemento'] else '',
-
-        'bairro': ticket['bairro'].upper() if ticket['bairro'] else '',
-
-        'cidade': ticket['cidade'].upper() if ticket['cidade'] else '',
-
-        'telefone': ticket['telefones'] if ticket['telefones'] else '',
-
-        'situacao': 'Admitido',
-
-        'avaliacao_rh': 'Aprovado',
-
-        'admitido': 'Sim',
-
-        'created_at': datetime.now(BRASILIA_TZ).strftime('%Y-%m-%d %H:%M:%S'),
-
-        'recrutador': current_user.username
-
-    }
-
-
-
-    # Verifica se já existe um registro para o CPF fornecido
-
-    cursor.execute('SELECT id FROM registration_form WHERE cpf = ?', (form_data['cpf'],))
-
-    existing_entry = cursor.fetchone()
-
-
-
-    if existing_entry:
-
-        # Atualiza registro existente
-
-        update_fields = ', '.join([f"{key} = ?" for key in form_data.keys() if key not in ['created_at', 'recrutador']])
-
-        values = [form_data[key] for key in form_data.keys() if key not in ['created_at', 'recrutador']]
-
-        values.append(form_data['cpf'])  # Adiciona o CPF ao final para a cláusula WHERE
-
-
-
-        cursor.execute(f'''
-
-            UPDATE registration_form
-
-            SET {update_fields}, last_updated = GETDATE()
-
-            WHERE cpf = ?
-
-        ''', values)
-
-    else:
-
-        # Insere novo registro
-
-        columns = ', '.join(form_data.keys())
-
-        placeholders = ', '.join(['?' for _ in form_data])
-
-        values = list(form_data.values())
-
-
-
-        cursor.execute(f'''
-
-            INSERT INTO registration_form ({columns}, created_at, last_updated)
-
-            VALUES ({placeholders}, GETDATE(), GETDATE())
-
-        ''', values)
-
-
-
-    db.commit()
-
-    cursor.close()
-
-    db.close()
+    return _rs_handlers.ensure_ticket(ticket)
 @app.route('/conclude_ticket/<int:id>', methods=['POST'])
 def conclude_ticket(id):
 
@@ -10071,56 +8405,7 @@ def conclude_ticket(id):
         # 📌 Atualizar ou criar ficha no `registration_form` se for "Admissão"
 
         if category == 'Admissão' and cpf:
-
-            cpf_normalizado = re.sub(r'[.-]', '', cpf)
-
-
-
-            cursor.execute('''
-
-                SELECT id FROM registration_form
-
-                WHERE REPLACE(REPLACE(cpf, '.', ''), '-', '') = ?
-
-            ''', (cpf_normalizado,))
-
-            existing_form = cursor.fetchone()
-
-
-
-            if existing_form:
-
-                cursor.execute('''
-
-                    UPDATE registration_form
-
-                    SET admitido = 'Sim', situacao = 'Admitido', last_updated = GETDATE()
-
-                    WHERE id = ?
-
-                ''', (existing_form[0],))
-
-            else:
-
-                if recrutador_bloqueado_para_nova_ficha():
-
-                    db.rollback()
-
-                    return jsonify(success=False, message=resposta_recrutador_bloqueado_nova_ficha()), 403
-
-
-
-
-
-                cursor.execute('''
-
-                    INSERT INTO registration_form (
-
-                        cpf, nome_completo, created_at, admitido, situacao, last_updated, recrutador
-
-                    ) VALUES (?, ?, ?, ?, ?, GETDATE(), ?)
-
-                ''', (cpf, name, concluded_at, 'Sim', 'Concluído', 'Sistema'))
+            _rs_handlers.admit_ticket(cpf, name, db)
 
 
 
@@ -10388,11 +8673,12 @@ def calculate_average_time(time_differences):
 
 
 
-def generate_ticket_number(category):
+def generate_ticket_number(category, cursor=None):
 
-    db = get_sql_server_connection()
-
-    cursor = db.cursor()
+    owns_cursor = cursor is None
+    db = get_sql_server_connection() if owns_cursor else None
+    if owns_cursor:
+        cursor = db.cursor()
 
 
 
@@ -10438,9 +8724,9 @@ def generate_ticket_number(category):
 
 
 
-    cursor.close()
-
-    db.close()
+    if owns_cursor:
+        cursor.close()
+        db.close()
 
 
 
@@ -10449,127 +8735,7 @@ def generate_ticket_number(category):
 
 
 def ensure_registration_form_for_ticket(ticket_info: dict):
-	"""
-	Garante a existência da ficha no registration_form quando um ticket é criado.
-	Se já existir e estiver Reprovado há 6+ meses, arquiva um snapshot e 'renova' a ficha com nova data.
-	"""
-	cpf = (ticket_info.get('cpf') or '').strip()
-	if not cpf:
-		return
-
-	# Normaliza CPF para comparação
-	cpf_normalizado = ''.join(filter(str.isdigit, cpf))
-
-	db = get_sql_server_connection()
-	cursor = db.cursor()
-	try:
-		# Busca registro existente por CPF (normalizado)
-		cursor.execute('''
-			SELECT TOP 1 id, cpf, nome_completo, situacao,
-			       LOWER(ISNULL(avaliacao_rh, '')) AS avaliacao_rh,
-			       LOWER(ISNULL(avaliacao_gerencia, '')) AS avaliacao_gerencia,
-			       created_at, last_updated,
-			       CASE WHEN DATEDIFF(DAY, COALESCE(last_updated, created_at), GETDATE()) >= 180 THEN 1 ELSE 0 END AS is_older_6m
-			FROM registration_form
-			WHERE REPLACE(REPLACE(cpf, '.', ''), '-', '') = ?
-			ORDER BY COALESCE(last_updated, created_at) DESC
-		''', (cpf_normalizado,))
-		row = cursor.fetchone()
-
-		name = (ticket_info.get('name') or '').upper().strip()
-		cep = ticket_info.get('cep') or ''
-		rua = (ticket_info.get('rua') or '').upper().strip()
-		numero = ticket_info.get('numero') or ''
-		complemento = (ticket_info.get('complemento') or '').upper().strip()
-		bairro = (ticket_info.get('bairro') or '').upper().strip()
-		cidade = (ticket_info.get('cidade') or '').upper().strip()
-		telefone = ticket_info.get('telefones') or ''
-		recrutador = ticket_info.get('recruiter') or None
-		data_nasc = ticket_info.get('data_nasc') or None
-
-		if not row:
-			# Inserir ficha mínima
-			cursor.execute('''
-				INSERT INTO registration_form (
-					cpf, nome_completo, cep, endereco, numero, complemento, bairro, cidade, telefone, recrutador, situacao, data_nasc, created_at, last_updated
-				) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, GETDATE(), GETDATE())
-			''', (cpf, name, cep, rua, numero, complemento, bairro, cidade, telefone, recrutador, 'Não Avaliado', data_nasc))
-			db.commit()
-			return
-
-		# Verifica regra de 6 meses + reprovado
-		id_existente = row[0]
-		situacao = (row[3] or '')
-		avaliacao_rh = (row[4] or '')
-		avaliacao_gerencia = (row[5] or '')
-		is_older_6m = bool(row[8])
-
-		is_reprovado = (
-			situacao.startswith('Reprovado') or
-			avaliacao_rh == 'reprovado' or
-			avaliacao_gerencia == 'reprovado'
-		)
-
-		if is_reprovado and is_older_6m:
-			# Arquivar snapshot da ficha antiga e renovar a atual
-			_ensure_history_table_exists(cursor)
-
-			# Captura snapshot completo
-			cursor.execute('SELECT * FROM registration_form WHERE id = ?', (id_existente,))
-			full_row = cursor.fetchone()
-			cols = [c[0] for c in cursor.description]
-			snapshot = dict(zip(cols, full_row)) if full_row else {}
-
-			# Próxima versão no histórico
-			cursor.execute('SELECT ISNULL(MAX(version), 0) + 1 FROM registration_form_history WHERE cpf = ?', (cpf,))
-			next_version = cursor.fetchone()[0]
-
-			# Salva no histórico
-			cursor.execute('''
-				INSERT INTO registration_form_history (cpf, version, archived_at, archive_reason, snapshot)
-				VALUES (?, ?, GETDATE(), ?, ?)
-			''', (cpf, next_version, 'REPROVADO_6M', json.dumps(snapshot, ensure_ascii=False, default=str)))
-
-			# Renova a ficha atual com dados básicos do ticket e nova data de cadastro
-			cursor.execute('''
-				UPDATE registration_form
-				SET nome_completo = ?, cep = ?, endereco = ?, numero = ?, complemento = ?, bairro = ?, cidade = ?,
-				    telefone = ?, recrutador = ?, situacao = 'Não Avaliado',
-				    avaliacao_rh = NULL, avaliacao_gerencia = NULL, sindicancia = NULL,
-				    admitido = NULL, motivo_reprovacao_rh = NULL,
-				    data_nasc = ?,
-				    created_at = GETDATE(), last_updated = GETDATE()
-				WHERE id = ?
-			''', (name, cep, rua, numero, complemento, bairro, cidade, telefone, recrutador, data_nasc, id_existente))
-
-			db.commit()
-		else:
-			# Opcional: atualizar campos básicos se estiverem vazios
-			cursor.execute('''
-				UPDATE registration_form
-				SET nome_completo = CASE WHEN (nome_completo IS NULL OR LTRIM(RTRIM(nome_completo)) = '') THEN ? ELSE nome_completo END,
-				    cep = CASE WHEN (cep IS NULL OR LTRIM(RTRIM(cep)) = '') THEN ? ELSE cep END,
-				    endereco = CASE WHEN (endereco IS NULL OR LTRIM(RTRIM(endereco)) = '') THEN ? ELSE endereco END,
-				    numero = CASE WHEN (numero IS NULL OR LTRIM(RTRIM(numero)) = '') THEN ? ELSE numero END,
-				    complemento = CASE WHEN (complemento IS NULL OR LTRIM(RTRIM(complemento)) = '') THEN ? ELSE complemento END,
-				    bairro = CASE WHEN (bairro IS NULL OR LTRIM(RTRIM(bairro)) = '') THEN ? ELSE bairro END,
-				    cidade = CASE WHEN (cidade IS NULL OR LTRIM(RTRIM(cidade)) = '') THEN ? ELSE cidade END,
-				    telefone = CASE WHEN (telefone IS NULL OR LTRIM(RTRIM(telefone)) = '') THEN ? ELSE telefone END,
-				    recrutador = COALESCE(recrutador, ?),
-				    data_nasc = CASE WHEN (data_nasc IS NULL) THEN ? ELSE data_nasc END,
-				    last_updated = GETDATE()
-				WHERE id = ?
-			''', (name, cep, rua, numero, complemento, bairro, cidade, telefone, recrutador, data_nasc, id_existente))
-			db.commit()
-	finally:
-		try:
-			cursor.close()
-		except Exception:
-			pass
-		try:
-			db.close()
-		except Exception:
-			pass
+    return _rs_handlers.ensure_ticket(ticket_info)
 
 
 def _ensure_history_table_exists(cursor):
@@ -10945,109 +9111,7 @@ def get_data_nasc(cpf):
 @login_required
 def view_registration(cpf):
 
-    db = get_sql_server_connection()
-
-    cursor = db.cursor()
-
-
-
-    # Primeiro tenta buscar na tabela registration_form
-
-    cursor.execute('SELECT * FROM registration_form WHERE cpf = ?', (cpf,))
-
-    form_data = cursor.fetchone()
-
-
-
-    if form_data:
-
-        # Obtém os nomes das colunas
-
-        column_names = [column[0] for column in cursor.description]
-
-        # Converte os resultados para um dicionário usando zip
-
-        form_data = dict(zip(column_names, form_data))
-
-        form_data['situacao'] = determinar_situacao(form_data)
-
-    else:
-
-        # Se não encontrar na registration_form, busca no tickets
-
-        cursor.execute('SELECT * FROM tickets WHERE cpf = ?', (cpf,))
-
-        ticket = cursor.fetchone()
-
-        if ticket:
-
-            # Cria form_data com os dados do ticket
-
-            form_data = {
-
-                'cpf': ticket[12],
-
-                'nome_completo': ticket[1],  # Nome do ticket
-
-                'cep': ticket[13],
-
-                'endereco': ticket[14],
-
-                'numero': ticket[15],
-
-                'complemento': ticket[16],
-
-                'bairro': ticket[17],
-
-                'cidade': ticket[18],
-
-                'telefone': ticket[19],
-
-                'data_nasc': ticket[23] if len(ticket) > 23 else None,  # Data de nascimento do ticket
-
-                'created_at': datetime.now().strftime('%Y-%m-%d %H:%M:%S'),
-
-                'recrutador': current_user.username,
-
-                'situacao': None,
-
-                'avaliacao_rh': '',
-
-                'avaliacao_gerencia': ''
-
-            }
-
-        else:
-
-            # Se não encontrar em nenhuma tabela, cria form_data básico
-
-            form_data = {
-
-                'cpf': cpf,
-
-                'nome_completo': '',
-
-                'created_at': datetime.now().strftime('%Y-%m-%d %H:%M:%S'),
-
-                'recrutador': current_user.username,
-
-                'situacao': None,
-
-                'avaliacao_rh': '',
-
-                'avaliacao_gerencia': ''
-
-            }
-
-
-
-    cursor.close()
-
-    db.close()
-
-
-
-    return render_template('view_registration.html', form_data=form_data, form=form_data)
+    return _rs_handlers.view(cpf)
 
 
 
@@ -11061,269 +9125,13 @@ def view_registration(cpf):
 
 def view_form(cpf):
 
-    db = get_sql_server_connection()
-
-    cursor = db.cursor()
-
-
-
-    tz_brasilia = pytz.timezone('America/Sao_Paulo')
-
-    current_date = datetime.now(tz_brasilia).strftime('%Y-%m-%d %H:%M:%S')
-
-
-
-    # Busca o registro com o CPF fornecido
-
-    cursor.execute('SELECT * FROM registration_form WHERE cpf = ?', (cpf,))
-
-    form = cursor.fetchone()
-
-
-
-    if not form:
-
-        # Caso o formulário não exista, busca no tickets
-
-        cursor.execute('SELECT * FROM tickets WHERE cpf = ?', (cpf,))
-
-        ticket = cursor.fetchone()
-
-        if ticket:
-
-            # Cria `form_data` com os dados do ticket
-
-            form_data = {
-
-                'cpf': ticket[12],
-
-                'nome_completo': ticket[1],
-
-                'cep': ticket[13],
-
-                'endereco': ticket[14],
-
-                'numero': ticket[15],
-
-                'complemento': ticket[16],
-
-                'bairro': ticket[17],
-
-                'cidade': ticket[18],
-
-                'telefone': ticket[19],
-
-                'cargo_pretendido': [],
-
-                'cargo_indicado': [],
-
-                'regioes_preferencia': [],
-
-                'created_at': current_date,
-
-                # Removida a atribuição automática de recrutador
-
-                'recrutador': '',
-
-                'situacao': None,
-
-                'avaliacao_rh': '',
-
-                'avaliacao_gerencia': '',
-
-                'data_nasc': ticket[23]
-
-            }
-
-        else:
-
-            # Se não existir também no tickets, cria form_data com campos básicos
-
-            form_data = {
-
-                'cpf': cpf,
-
-                'created_at': current_date,
-
-                # Removida a atribuição automática de recrutador
-
-                'recrutador': '',
-
-                'situacao': None,
-
-                'avaliacao_rh': '',
-
-                'avaliacao_gerencia': ''
-
-            }
-
-    else:
-
-        # Converte os dados do formulário existente em um dicionário
-
-        form_data = dict(zip([column[0] for column in cursor.description], form))
-
-        form_data['cargo_pretendido'] = form_data['cargo_pretendido'].split(',') if form_data.get('cargo_pretendido') else []
-
-        form_data['cargo_indicado'] = form_data['cargo_indicado'].split(',') if form_data.get('cargo_indicado') else []
-
-        form_data['regioes_preferencia'] = form_data['regioes_preferencia'].split(',') if form_data.get('regioes_preferencia') else []
-
-
-
-        # Adiciona campos para filhos, se existentes
-
-        for i in range(1, 11):
-
-            idade_filho_key = f'idade_filho_{i}'
-
-            form_data[idade_filho_key] = form_data.get(idade_filho_key, '')
-
-
-
-    # Verifica permissão para alterar o formulário se estiver em "Em Conversa"
-
-    if form and form_data['situacao'] == 'Em Conversa' and current_user.username != form_data['recrutador']:
-
-        flash('Você não tem permissão para alterar esta ficha, pois está em conversa.', 'danger')
-
-        return render_template('view_registration.html', form_data=form_data, situacao=form_data.get('situacao'), current_date=current_date)
-
-
-
-    if request.method == 'POST':
-
-        if not form and recrutador_bloqueado_para_nova_ficha():
-
-            flash(resposta_recrutador_bloqueado_nova_ficha(), 'danger')
-
-            cursor.close()
-
-            db.close()
-
-            return redirect(url_for('banco_rs'))
-
-        # Atualiza `form_data` com dados do formulário enviado
-
-        form_data.update(request.form.to_dict())
-
-        form_data['last_updated'] = datetime.now(tz_brasilia).strftime('%Y-%m-%d %H:%M:%S')
-
-
-
-        admitido = form_data.get('admitido', '')
-
-
-
-        avaliacao_rh = form_data.get('avaliacao_rh', '')
-
-        avaliacao_gerencia = form_data.get('avaliacao_gerencia', '')
-
-
-
-        # Define a situação baseada nas avaliações
-
-        if admitido == 'Sim':
-
-            form_data['situacao'] = 'Admitido'
-
-        elif avaliacao_rh == 'Reprovado' or avaliacao_gerencia == 'Reprovado':
-
-            form_data['situacao'] = 'Reprovado'
-
-        elif avaliacao_rh == 'Aprovado' and avaliacao_gerencia == 'Aprovado':
-
-            form_data['situacao'] = 'Aprovado'
-
-        elif avaliacao_rh == 'Aprovado' and avaliacao_gerencia == 'Em Conversa':
-
-            form_data['situacao'] = 'Em Conversa'
-
-        else:
-
-            form_data['situacao'] = 'Não Avaliado'
-
-
-
-        # Insere ou atualiza o formulário no banco de dados
-
-        if not form:
-
-            columns = ', '.join(form_data.keys())
-
-            placeholders = ', '.join(['?'] * len(form_data))
-
-            cursor.execute(f'INSERT INTO registration_form ({columns}) VALUES ({placeholders})', list(form_data.values()))
-
-            flash('Formulário criado com sucesso!', 'success')
-
-        else:
-
-            update_query = ', '.join([f"{key} = ?" for key in form_data.keys() if key not in ['created_at', 'recrutador']])
-
-            values = [form_data[key] for key in form_data.keys() if key not in ['created_at', 'recrutador']] + [cpf]
-
-            cursor.execute(f'UPDATE registration_form SET {update_query} WHERE cpf = ?', values)
-
-            flash('Formulário atualizado com sucesso!', 'success')
-
-
-
-        db.commit()
-
-        cursor.close()
-
-        db.close()
-
-        return redirect(url_for('view_form', cpf=cpf))
-
-
-
-    cursor.close()
-
-    db.close()
-
-    return render_template('view_registration.html', form_data=form_data, situacao=form_data.get('situacao'), current_date=current_date, cpf=cpf)
+    return _rs_handlers.view(cpf)
 
 
 
 def get_candidate_by_cpf(cpf):
 
-    """Busca um candidato pelo CPF no banco de dados."""
-
-    db = get_sql_server_connection()
-
-    cursor = db.cursor()
-
-    try:
-
-        cursor.execute('SELECT * FROM registration_form WHERE cpf = ?', (cpf,))
-
-        result = cursor.fetchone()
-
-
-
-        if result:
-
-            # Obtém os nomes das colunas
-
-            column_names = [column[0] for column in cursor.description]
-
-            # Converte os resultados para um dicionário usando zip
-
-            form_data = dict(zip(column_names, result))
-
-            form_data['situacao'] = determinar_situacao(form_data)
-
-            return form_data
-
-        return None
-
-    finally:
-
-        cursor.close()
-
-        db.close()
+    return _rs_service.get(cpf, request.args.get("record_id"))
 
 
 
@@ -11362,1251 +9170,28 @@ def modal_view(cpf):
 @login_required
 def update_form(cpf):
 
-    db = None
-
-    cursor = None
-
-
-
-    try:
-
-        db = get_sql_server_connection()
-
-        cursor = db.cursor()
-
-
-
-        # Busca o formulário com base no CPF
-
-        cursor.execute('SELECT * FROM registration_form WHERE cpf = ?', (cpf,))
-
-        form = cursor.fetchone()
-
-
-
-        if not form:
-
-            flash("Formulário não encontrado.", 'danger')
-
-            return redirect(url_for('view_form', cpf=cpf))
-
-
-
-        # Obtém os nomes das colunas da tabela
-
-        column_names = [column[0] for column in cursor.description]
-
-
-
-        # Mapeia os resultados para um dicionário
-
-        form = dict(zip(column_names, form))
-
-
-
-        if request.method == 'POST':
-
-            form_data = request.form.to_dict()
-
-
-
-            # Adiciona timestamp de atualização
-
-            form_data['last_updated'] = datetime.now().strftime('%Y-%m-%d %H:%M:%S')
-
-
-
-            # Obtém valores específicos
-
-            admitido = request.form.get('admitido', 'Não')
-
-
-
-            # Captura os campos de lista e junta-os em strings
-
-            campos_lista = ['cargo_indicado', 'cargo_pretendido', 'regioes_preferencia', 'disponibilidade_horario', 'rota_trabalho']
-
-            for campo in campos_lista:
-
-                valores = request.form.getlist(campo)
-
-                if valores:
-
-                    # Garantir que os valores são strings antes de juntar
-
-                    form_data[campo] = ','.join([str(item).strip() for item in valores])
-
-                else:
-
-                    form_data[campo] = ''
-
-
-
-            # Trata o campo de número de filhos
-
-            numero_filhos = form_data.get('numero_filhos', 0)
-
-            try:
-
-                numero_filhos = int(numero_filhos) if numero_filhos else 0
-
-            except ValueError:
-
-                numero_filhos = 0
-
-            form_data['numero_filhos'] = str(numero_filhos)
-
-
-
-            # Trata dados de filhos
-
-            for i in range(1, numero_filhos + 1):
-
-                idade_filho_key = f'idade_filho_{i}'
-
-                idade_filho = request.form.get(idade_filho_key, '')
-
-                # Garantir que o valor é uma string
-
-                form_data[idade_filho_key] = str(idade_filho).strip() if idade_filho else ''
-
-
-
-            # Determina a situação baseada nas regras de negócio
-
-            form_data['situacao'] = determinar_situacao(form_data)
-
-
-
-            # Salvar o currículo, se houver
-
-            if 'curriculo' in request.files and request.files['curriculo'].filename != '':
-
-                try:
-
-                    curriculo = request.files['curriculo']
-
-                    curriculo_filename = secure_filename(curriculo.filename)
-
-                    UPLOAD_DIR = os.path.join('static', 'uploads')
-
-                    if not os.path.exists(UPLOAD_DIR):
-
-                        os.makedirs(UPLOAD_DIR)
-
-                    curriculo_path = os.path.join(UPLOAD_DIR, curriculo_filename)
-
-                    curriculo.save(curriculo_path)
-
-                    form_data['curriculo'] = curriculo_filename
-
-                except Exception as e:
-
-                    print(f"Erro ao salvar currículo: {e}")
-
-                    # Continua mesmo se falhar
-
-
-
-            # Salvar o formulario Pessoas que Inspiram Pessoas, se houver
-
-            if 'formulario_pessoas_inspiram' in request.files and request.files['formulario_pessoas_inspiram'].filename != '':
-
-                try:
-
-                    formulario_file = request.files['formulario_pessoas_inspiram']
-
-                    formulario_filename = secure_filename(formulario_file.filename)
-
-                    if allowed_formulario_pessoas_inspiram_file(formulario_filename) and get_upload_size(formulario_file) <= MAX_FORMULARIO_PESSOAS_INSPIRAM_SIZE:
-
-                        ensure_registration_form_column(cursor, FORMULARIO_PESSOAS_INSPIRAM_COLUMN, 'NVARCHAR(255) NULL')
-
-                        upload_dir = os.path.join('static', 'uploads')
-
-                        if not os.path.exists(upload_dir):
-
-                            os.makedirs(upload_dir)
-
-                        formulario_filename = build_formulario_pessoas_inspiram_filename(formulario_filename, cpf)
-
-                        formulario_path = os.path.join(upload_dir, formulario_filename)
-
-                        formulario_file.save(formulario_path)
-
-                        form_data[FORMULARIO_PESSOAS_INSPIRAM_COLUMN] = formulario_filename
-
-                    else:
-
-                        print("Formulario Pessoas que Inspiram Pessoas invalido ou maior que 10MB.")
-
-                except Exception as e:
-
-                    print(f"Erro ao salvar formulario Pessoas que Inspiram Pessoas: {e}")
-
-                    # Continua mesmo se falhar
-
-
-            # Verifica as colunas existentes na tabela
-
-            cursor.execute("SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME = 'registration_form'")
-
-            valid_columns = [row[0] for row in cursor.fetchall()]
-
-
-
-            # Filtra para incluir apenas colunas válidas
-
-            form_data_filtered = {}
-
-            for k, v in form_data.items():
-
-                if k in valid_columns:
-
-                    # Garantir tipos de dados corretos
-
-                    if v is None:
-
-                        form_data_filtered[k] = ''
-
-                    elif isinstance(v, (list, tuple, dict)):
-
-                        form_data_filtered[k] = str(v)
-
-                    else:
-
-                        form_data_filtered[k] = str(v)
-
-
-
-            # Logs para depuração
-
-            print(f"Dados recebidos para atualização: {cpf}")
-
-
-
-            # Se não houver dados para atualizar, retorne um erro
-
-            if not form_data_filtered:
-
-                return jsonify({"success": False, "message": "Nenhum dado válido para atualizar"}), 400
-
-
-
-            # Prepara a query de atualização
-
-            update_fields = []
-
-            update_values = []
-
-
-
-            for key, value in form_data_filtered.items():
-
-                # Garantir que todos os valores são strings para evitar erros de tipo
-
-                if value is None:
-
-                    value = ''
-
-                elif not isinstance(value, str):
-
-                    value = str(value)
-
-
-
-                update_fields.append(f"{key} = ?")
-
-                update_values.append(value)
-
-
-
-            # Adiciona o CPF como condição WHERE
-
-            update_values.append(cpf)
-
-
-
-            # Query de atualização completa
-
-            update_query = f"""
-
-                UPDATE registration_form
-
-                SET {", ".join(update_fields)}
-
-                WHERE cpf = ?
-
-            """
-
-
-
-            # Log da query para depuração
-
-            print(f"Query de atualização: {update_query}")
-
-            print(f"Valores para atualização: {update_values}")
-
-
-
-            cursor.execute(update_query, update_values)
-
-
-
-            # Verifica se a atualização foi bem-sucedida
-
-            if cursor.rowcount == 0:
-
-                print(f"Nenhuma linha foi atualizada para o CPF: {cpf}")
-
-
-
-            # Confirmar o valor atualizado no banco
-
-            cursor.execute('SELECT * FROM registration_form WHERE cpf = ?', (cpf,))
-
-            atualizado = cursor.fetchone()
-
-            if atualizado:
-
-                print(f"Registro atualizado com sucesso para CPF: {cpf}")
-
-            else:
-
-                print(f"Registro não encontrado após atualização para CPF: {cpf}")
-
-
-
-            # Registra o sucesso da operação
-
-            try:
-
-                salvar_ficha_log(form_data_filtered)
-
-            except Exception as log_error:
-
-                print(f"Erro ao salvar log em arquivo: {str(log_error)}")
-
-
-
-            # Se admitido = "Sim", duplicar o registro no banco de admitidos
-
-            if admitido == 'Sim':
-
-                cursor.execute('SELECT nome_completo FROM registration_form WHERE cpf = ?', (cpf,))
-
-                candidato = cursor.fetchone()
-
-                if candidato:
-
-                    try:
-
-                        # Verifica se já existe na tabela de admitidos
-
-                        cursor.execute('SELECT id FROM admitidos WHERE nome_completo = ?', (candidato[0],))
-
-                        admitido_existente = cursor.fetchone()
-
-
-
-                        if not admitido_existente:
-
-                            # Obter o próximo ID para a tabela admitidos
-
-                            cursor.execute('SELECT ISNULL(MAX(id), 0) + 1 FROM admitidos')
-
-                            novo_id_admitidos = cursor.fetchone()[0]
-
-
-
-                            cursor.execute('''
-
-                                INSERT INTO admitidos (id, nome_completo, admitido, data_admissao)
-
-                                VALUES (?, ?, ?, CURRENT_TIMESTAMP)
-
-                            ''', (novo_id_admitidos, candidato[0], admitido))
-
-                    except Exception as e:
-
-                        print(f"Erro ao registrar admitido: {e}")
-
-                        # Continue mesmo se esta parte falhar
-
-
-
-            # LOG DE SUCESSO NO BANCO
-
-            cursor.execute('''
-
-                INSERT INTO log_salvamentos (cpf, acao, mensagem, data_hora)
-
-                VALUES (?, ?, ?, CURRENT_TIMESTAMP)
-
-            ''', (cpf, "SUCESSO", "Formulário atualizado com sucesso!"))
-
-
-
-            db.commit()
-
-            return jsonify({"success": True, "message": "Formulário atualizado com sucesso!"})
-
-
-
-    except Exception as e:
-
-        if db:
-
-            try:
-
-                db.rollback()
-
-            except Exception as rollback_error:
-
-                print(f"Erro ao fazer rollback: {str(rollback_error)}")
-
-
-
-        erro_msg = str(e)
-
-        print(f"Erro ao atualizar o formulário: {erro_msg}")
-
-
-
-        # Captura detalhes técnicos adicionais para depuração
-
-        import traceback
-
-        traceback_str = traceback.format_exc()
-
-        print(f"Traceback completo: {traceback_str}")
-
-
-
-        # LOG DE ERRO NO BANCO
-
-        try:
-
-            if cursor and cpf:
-
-                cursor.execute('''
-
-                    INSERT INTO log_salvamentos (cpf, acao, mensagem, data_hora)
-
-                    VALUES (?, ?, ?, CURRENT_TIMESTAMP)
-
-                ''', (cpf, "ERRO", erro_msg[:950]))  # Limita tamanho da mensagem para evitar erros
-
-                db.commit()
-
-        except Exception as log_error:
-
-            print(f"Erro ao registrar erro no banco: {str(log_error)}")
-
-
-
-        return jsonify({"success": False, "message": "Erro ao atualizar o formulário!", "error": erro_msg}), 400
-
-
-
-    finally:
-
-        if cursor:
-
-            cursor.close()
-
-        if db:
-
-            db.close()
+    return _rs_handlers.save(cpf, 'MANUAL') if request.method == 'POST' else _rs_handlers.view(cpf)
 
 @app.route('/get_registration/<cpf>', methods=['GET'])
 
+@login_required
 def get_registration(cpf):
 
-    db = get_sql_server_connection()
-
-    cursor = db.cursor()
-
-    try:
-
-        # Consulta os dados do candidato com base no CPF
-
-        cursor.execute("SELECT * FROM dbo.registration_form WHERE cpf = ?", (cpf,))
-
-        row = cursor.fetchone()
-
-
-
-        # Verifica se o candidato foi encontrado
-
-        if not row:
-
-            return jsonify({"error": "Candidato não encontrado"}), 404
-
-
-
-        # Converte os resultados para um dicionário
-
-        columns = [column[0] for column in cursor.description]
-
-        candidato = dict(zip(columns, row))
-
-
-
-        return jsonify(candidato)
-
-    except Exception as e:
-
-        print(f"Erro ao buscar candidato: {e}")
-
-        return jsonify({"error": "Erro ao buscar candidato"}), 500
-
-    finally:
-
-        cursor.close()
-
-        db.close()
+    return _rs_handlers.get(cpf)
 
 
 
 @app.route('/update_registration', methods=['POST'])
 
+@login_required
 def update_registration():
 
-    """Atualiza os dados de uma ficha no banco de dados."""
-
-    db = None
-
-    cursor = None
-
-
-
-    try:
-
-        db = get_sql_server_connection()
-
-        cursor = db.cursor()
-
-
-
-        # Obter os dados do formulário
-
-        cpf = request.form.get('cpf', '').strip()
-
-        nome_completo = request.form.get('nome_completo', '').upper().strip()
-
-        telefone = request.form.get('telefone', '').strip()
-
-        endereco = request.form.get('endereco', '').upper().strip()
-
-        bairro = request.form.get('bairro', '').upper().strip()
-
-        cidade = request.form.get('cidade', '').upper().strip()
-
-        observacoes = request.form.get('observacoes', '').upper().strip()
-
-
-
-        # Verificar se o CPF existe
-
-        cursor.execute('SELECT 1 FROM registration_form WHERE cpf = ?', (cpf,))
-
-        if not cursor.fetchone():
-
-            flash('CPF não encontrado no banco de dados.', 'danger')
-
-            return redirect(url_for('banco_rs'))
-
-
-
-        # Preparar a query de atualização
-
-        update_query = """
-
-            UPDATE dbo.registration_form
-
-            SET nome_completo = ?, telefone = ?, endereco = ?, bairro = ?, cidade = ?,
-
-                observacoes = ?, last_updated = CURRENT_TIMESTAMP
-
-            WHERE cpf = ?
-
-        """
-
-
-
-        # Executar a query
-
-        cursor.execute(update_query, (nome_completo, telefone, endereco, bairro, cidade, observacoes, cpf))
-
-
-
-        # Verificar se houve atualização
-
-        if cursor.rowcount == 0:
-
-            print(f"Atualização sem efeito para CPF: {cpf}")
-
-            flash('Nenhum registro foi atualizado.', 'warning')
-
-        else:
-
-            print(f"Registro atualizado com sucesso para CPF: {cpf}")
-
-            flash('Registro atualizado com sucesso!', 'success')
-
-
-
-            # Registrar o log de atualização
-
-            try:
-
-                cursor.execute('''
-
-                    INSERT INTO log_salvamentos (cpf, acao, mensagem, data_hora)
-
-                    VALUES (?, ?, ?, CURRENT_TIMESTAMP)
-
-                ''', (cpf, "ATUALIZAÇÃO", "Atualização de dados básicos realizada com sucesso"))
-
-            except Exception as log_error:
-
-                print(f"Erro ao registrar log: {str(log_error)}")
-
-
-
-        # Confirmar as alterações
-
-        db.commit()
-
-        return redirect(url_for('banco_rs'))
-
-
-
-    except Exception as e:
-
-        # Registrar erro detalhado
-
-        erro_msg = str(e)
-
-        print(f"Erro em update_registration: {erro_msg}")
-
-
-
-        import traceback
-
-        traceback_str = traceback.format_exc()
-
-        print(f"Traceback completo: {traceback_str}")
-
-
-
-        # Fazer rollback se necessário
-
-        if db:
-
-            try:
-
-                db.rollback()
-
-            except Exception as rollback_error:
-
-                print(f"Erro ao fazer rollback: {str(rollback_error)}")
-
-
-
-        # Tentar registrar erro no banco
-
-        try:
-
-            if cursor and cpf:
-
-                cursor.execute('''
-
-                    INSERT INTO log_salvamentos (cpf, acao, mensagem, data_hora)
-
-                    VALUES (?, ?, ?, CURRENT_TIMESTAMP)
-
-                ''', (cpf, "ERRO-ATUALIZAÇÃO", erro_msg[:950]))
-
-                db.commit()
-
-        except Exception as log_error:
-
-            print(f"Erro ao registrar log de erro: {str(log_error)}")
-
-
-
-        flash(f'Erro ao atualizar registro: {erro_msg}', 'danger')
-
-        return redirect(url_for('banco_rs'))
-
-
-
-    finally:
-
-        if cursor:
-
-            cursor.close()
-
-        if db:
-
-            db.close()
+    return _rs_handlers.save(action='EDIT')
 @app.route('/auto_save_form/<cpf>', methods=['POST'])
 @login_required
 def auto_save_form(cpf):
 
-    db = None
-
-    cursor = None
-
-    record_id = None  # Variável definida aqui para evitar o erro
-
-
-
-    try:
-
-        # Normaliza o CPF (remove tudo que não for número)
-
-        cpf = re.sub(r'[^0-9]', '', str(cpf))
-
-        print(f"[AUTO-SAVE] Recebida solicitação para CPF: {cpf}")
-
-        print(f"[AUTO-SAVE] Dados recebidos: {request.form}")
-
-
-
-        db = get_sql_server_connection()
-
-        cursor = db.cursor()
-
-
-
-        # Verifica se o CPF existe
-
-        cursor.execute('SELECT id FROM registration_form WHERE cpf = ?', (cpf,))
-
-        result = cursor.fetchone()
-
-
-
-        if not result:
-
-            if recrutador_bloqueado_para_nova_ficha():
-
-                return jsonify({"success": False, "message": resposta_recrutador_bloqueado_nova_ficha()}), 403
-
-            print(f"[AUTO-SAVE] CPF {cpf} não encontrado no banco de dados. Criando novo registro.")
-
-
-
-            # Obter as colunas existentes na tabela
-
-            cursor.execute("SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME = 'registration_form'")
-
-            valid_columns = [row[0] for row in cursor.fetchall()]
-
-
-
-            # Capturar os dados básicos para criação do registro
-
-            current_time = datetime.now().strftime('%Y-%m-%d %H:%M:%S')
-
-
-
-            # Dados iniciais obrigatórios
-
-            base_data = {
-
-                'cpf': cpf,
-
-                'created_at': current_time,
-
-                'last_updated': current_time,
-
-                # Removida a atribuição automática de recrutador
-
-                'recrutador': ''
-
-            }
-
-
-
-            # Pegar dados do formulário em submission
-
-            form_data = request.form.to_dict()
-
-
-
-            # Combinar com os dados base
-
-            complete_data = {**base_data, **form_data}
-
-
-
-            situacao_atualizada = determinar_situacao(complete_data)
-
-            complete_data['situacao'] = situacao_atualizada
-
-
-
-            # Normaliza campos de data para o formato YYYY-MM-DD (sem timezone)
-
-            try:
-
-                if complete_data.get('data_nasc'):
-
-                    raw = str(complete_data['data_nasc']).strip()
-
-                    try:
-
-                        if "/" in raw:
-
-                            dt = datetime.strptime(raw, '%d/%m/%Y')
-
-                        else:
-
-                            dt = datetime.strptime(raw, '%Y-%m-%d')
-
-                        complete_data['data_nasc'] = dt.strftime('%Y-%m-%d')
-
-                    except ValueError:
-
-                        pass
-
-            except Exception:
-
-                pass
-
-
-
-            # Filtrar para incluir apenas colunas válidas
-
-            valid_data = {k: v for k, v in complete_data.items() if k in valid_columns}
-
-
-
-            # Preparar a query de inserção
-
-            columns = ', '.join(valid_data.keys())
-
-            placeholders = ', '.join(['?' for _ in valid_data])
-
-            values = list(valid_data.values())
-
-
-
-            # Executar a inserção
-
-            cursor.execute(f"INSERT INTO registration_form ({columns}) VALUES ({placeholders})", values)
-
-
-
-            # Verificar se foi inserido corretamente
-
-            if cursor.rowcount == 0:
-
-                print(f"[AUTO-SAVE] ERRO: Não foi possível inserir o registro para CPF {cpf}")
-
-                return jsonify(success=False, message="Não foi possível criar o registro"), 500
-
-            else:
-
-                print(f"[AUTO-SAVE] Registro criado com sucesso para CPF {cpf}")
-
-
-
-            # Commit da transação
-
-            db.commit()
-
-
-
-            # Registrar log de criação
-
-            try:
-
-                cursor.execute('''
-
-                    INSERT INTO log_salvamentos (cpf, acao, mensagem, data_hora)
-
-                    VALUES (?, ?, ?, CURRENT_TIMESTAMP)
-
-                ''', (cpf, "AUTO-SAVE-CREATE", f"Registro criado automaticamente via auto-save"))
-
-                db.commit()
-
-            except Exception as log_error:
-
-                print(f"[AUTO-SAVE] Erro ao registrar log de criação: {str(log_error)}")
-
-        else:
-
-            record_id = result[0]
-
-            print(f"[AUTO-SAVE] Registro encontrado com ID: {record_id}")
-
-
-
-        # A partir daqui, o código continua normalmente para atualizar o registro
-
-
-
-        # Obter as colunas existentes na tabela
-
-        cursor.execute("SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME = 'registration_form'")
-
-        valid_columns = [row[0] for row in cursor.fetchall()]
-
-        print(f"[AUTO-SAVE] Colunas válidas: {valid_columns}")
-
-
-
-        # Processar os dados do formulário - usando MultiDict para capturar múltiplos valores
-
-        form_data = request.form.to_dict(flat=False)  # Captura arrays de valores
-
-        print(f"[AUTO-SAVE] Dados do formulário recebidos (MultiDict): {len(form_data)} campos")
-
-
-
-        # Converte para dicionário normal, preservando arrays para campos multi-valor
-
-        processed_data = {}
-
-        for key, values in form_data.items():
-
-            if len(values) > 1:
-
-                processed_data[key] = ','.join(values)
-
-                print(f"[AUTO-SAVE] Campo multi-valor '{key}' com valores: {values} -> '{processed_data[key]}'")
-
-            else:
-
-                processed_data[key] = values[0]
-
-
-
-        # >>>> AGORA, calcular a situação <<<<
-
-        situacao_atualizada = determinar_situacao(processed_data)
-
-        processed_data['situacao'] = situacao_atualizada
-
-        # >>>> FIM DA MODIFICAÇÃO <<<<
-
-
-
-        # Normaliza campos de data para o formato YYYY-MM-DD (sem timezone)
-
-        try:
-
-            if processed_data.get('data_nasc'):
-
-                raw = str(processed_data['data_nasc']).strip()
-
-                try:
-
-                    if "/" in raw:
-
-                        dt = datetime.strptime(raw, '%d/%m/%Y')
-
-                    else:
-
-                        dt = datetime.strptime(raw, '%Y-%m-%d')
-
-                    processed_data['data_nasc'] = dt.strftime('%Y-%m-%d')
-
-                except ValueError:
-
-                    pass
-
-        except Exception:
-
-            pass
-
-
-
-        # Filtrar para incluir apenas colunas existentes na tabela
-
-        form_data_filtered = {k: (v if v is not None else '')
-
-                           for k, v in processed_data.items()
-
-                           if k in valid_columns}
-
-
-
-        print(f"[AUTO-SAVE] Dados filtrados: {len(form_data_filtered)} campos válidos")
-
-        print(f"[AUTO-SAVE] Campos que serão atualizados: {list(form_data_filtered.keys())}")
-
-
-
-        # Se não há dados para atualizar, retorne sucesso vazio
-
-        if not form_data_filtered:
-
-            print(f"[AUTO-SAVE] Nenhum dado válido para atualizar")
-
-            return jsonify(success=True, message="Nenhum dado para atualizar"), 200
-
-
-
-        # Adicionar o timestamp de atualização
-
-        form_data_filtered['last_updated'] = datetime.now().strftime('%Y-%m-%d %H:%M:%S')
-
-
-
-        # Preparar query de atualização
-
-        update_fields = []
-
-        update_values = []
-
-
-
-        for key, value in form_data_filtered.items():
-
-            update_fields.append(f"{key} = ?")
-
-            update_values.append(value)
-
-
-
-        # Adicionar CPF como condição WHERE
-
-        update_values.append(cpf)
-
-
-
-        # Query final
-
-        update_query = f"UPDATE registration_form SET {', '.join(update_fields)} WHERE cpf = ?"
-
-        print(f"[AUTO-SAVE] Query de atualização: {update_query}")
-
-
-
-        # Executar a query
-
-        cursor.execute(update_query, update_values)
-
-
-
-        # Verifica se teve efeito
-
-        if cursor.rowcount == 0:
-
-            print(f"[AUTO-SAVE] Nenhum registro atualizado para CPF {cpf}")
-
-            # Tente atualizar usando o ID em vez do CPF se a atualização não teve efeito
-
-            update_query_by_id = f"UPDATE registration_form SET {', '.join(update_fields)} WHERE id = ?"
-
-            update_values[-1] = record_id  # Substitui o CPF pelo ID
-
-            cursor.execute(update_query_by_id, update_values)
-
-
-
-            if cursor.rowcount == 0:
-
-                print(f"[AUTO-SAVE] Falha na atualização com ID para CPF {cpf}")
-
-                return jsonify(success=False, message="Falha ao atualizar registro"), 500
-
-            else:
-
-                print(f"[AUTO-SAVE] Registro atualizado com sucesso usando ID para CPF {cpf}")
-
-        else:
-
-            print(f"[AUTO-SAVE] Registro atualizado com sucesso para CPF {cpf}")
-
-
-
-        # Commit das alterações
-
-        db.commit()
-
-
-
-        # Tenta registrar o log de salvamento automático
-
-        try:
-
-            cursor.execute('''
-
-                INSERT INTO log_salvamentos (cpf, acao, mensagem, data_hora)
-
-                VALUES (?, ?, ?, CURRENT_TIMESTAMP)
-
-            ''', (cpf, "AUTO-SAVE", f"Salvamento automático realizado com sucesso: {len(form_data_filtered)} campos"))
-
-            db.commit()
-
-            print(f"[AUTO-SAVE] Log registrado com sucesso para CPF {cpf}")
-
-        except Exception as log_error:
-
-            print(f"[AUTO-SAVE] Erro ao registrar log de auto-save: {str(log_error)}")
-
-
-
-        # Backup local dos dados em caso de falha futura
-
-        try:
-
-            error_dir = os.path.join('static', 'backups')
-
-            if not os.path.exists(error_dir):
-
-                os.makedirs(error_dir)
-
-
-
-            timestamp = datetime.now().strftime('%Y%m%d_%H%M%S')
-
-            filename = f"{cpf}_{timestamp}.json"
-
-
-
-            with open(os.path.join(error_dir, filename), 'w', encoding='utf-8') as f:
-
-                json.dump(form_data, f, ensure_ascii=False, indent=4)
-
-
-
-            print(f"[AUTO-SAVE] Backup local salvo em {filename}")
-
-        except Exception as backup_error:
-
-            print(f"[AUTO-SAVE] Erro ao salvar backup local: {str(backup_error)}")
-
-
-
-        return jsonify(success=True, situacao=situacao_atualizada), 200
-
-
-
-    except Exception as e:
-
-        # Registrar o erro detalhado
-
-        erro_msg = str(e)
-
-        print(f"[AUTO-SAVE] Erro em auto_save_form: {erro_msg}")
-
-
-
-        import traceback
-
-        traceback_str = traceback.format_exc()
-
-        print(f"[AUTO-SAVE] Traceback completo: {traceback_str}")
-
-
-
-        # Fazer rollback se necessário
-
-        if db:
-
-            try:
-
-                db.rollback()
-
-            except Exception as rollback_error:
-
-                print(f"[AUTO-SAVE] Erro ao fazer rollback: {str(rollback_error)}")
-
-
-
-        # Tentar registrar o erro no banco
-
-        try:
-
-            if cursor and cpf:
-
-                cursor.execute('''
-
-                    INSERT INTO log_salvamentos (cpf, acao, mensagem, data_hora)
-
-                    VALUES (?, ?, ?, CURRENT_TIMESTAMP)
-
-                ''', (cpf, "ERRO-AUTO-SAVE", erro_msg[:950]))
-
-                db.commit()
-
-                print(f"[AUTO-SAVE] Log de erro registrado para CPF {cpf}")
-
-        except Exception as log_error:
-
-            print(f"[AUTO-SAVE] Erro ao registrar log de erro: {str(log_error)}")
-
-
-
-        # Tenta salvar os dados de erro para recuperação posterior
-
-        try:
-
-            error_dir = os.path.join('static', 'errors')
-
-            if not os.path.exists(error_dir):
-
-                os.makedirs(error_dir)
-
-
-
-            timestamp = datetime.now().strftime('%Y%m%d_%H%M%S')
-
-            filename = f"{cpf}_erro_{timestamp}.json"
-
-
-
-            with open(os.path.join(error_dir, filename), 'w', encoding='utf-8') as f:
-
-                erro_data = {
-
-                    'cpf': cpf,
-
-                    'tipo_erro': "AUTO-SAVE-ERROR",
-
-                    'mensagem': erro_msg,
-
-                    'timestamp': timestamp,
-
-                    'dados_formulario': request.form.to_dict()
-
-                }
-
-                json.dump(erro_data, f, ensure_ascii=False, indent=4)
-
-
-
-            print(f"[AUTO-SAVE] Dados de erro salvos para recuperação futura em {filename}")
-
-        except Exception as e:
-
-            print(f"[AUTO-SAVE] Erro ao salvar dados para recuperação: {str(e)}")
-
-
-
-        return jsonify(success=False, message=f"Erro: {str(e)}"), 500
-
-
-
-    finally:
-
-        if cursor:
-
-            cursor.close()
-
-        if db:
-
-            db.close()
+    return _rs_handlers.save(cpf, 'AUTO-SAVE')
 
 
 
@@ -12616,360 +9201,12 @@ def auto_save_form(cpf):
 
 def set_recruiter():
 
-    cpf = request.form.get('cpf')
-
-    recrutador = request.form.get('recrutador')
-
-
-
-    if not cpf or not recrutador:
-
-        # Se for uma requisição AJAX, retornar JSON
-
-        if request.headers.get('X-Requested-With') == 'XMLHttpRequest':
-
-            return jsonify(success=False, message='CPF ou recrutador não fornecido.'), 400
-
-        # Caso contrário, redirecionar com mensagem flash
-
-        flash('CPF ou recrutador não fornecido.', 'danger')
-
-        return redirect(request.referrer)
-
-
-
-    db = get_sql_server_connection()
-
-    cursor = db.cursor()
-
-
-
-    try:
-
-        cursor.execute('UPDATE registration_form SET recrutador = ? WHERE cpf = ?', (recrutador, cpf))
-
-        db.commit()
-
-
-
-        cursor.close()
-
-        db.close()
-
-
-
-        # Se for uma requisição AJAX, retornar JSON
-
-        if request.headers.get('X-Requested-With') == 'XMLHttpRequest':
-
-            return jsonify(success=True, message='Recrutador definido com sucesso!', recrutador=recrutador)
-
-
-
-        # Caso contrário, redirecionar com mensagem flash
-
-        flash('Recrutador definido com sucesso!', 'success')
-
-        return redirect(request.referrer)
-
-
-
-    except Exception as e:
-
-        cursor.close()
-
-        db.close()
-
-
-
-        # Log do erro para o console do servidor
-
-        print(f"Erro ao definir recrutador para CPF {cpf}: {str(e)}")
-
-
-
-        # Se for uma requisição AJAX, retornar JSON
-
-        if request.headers.get('X-Requested-With') == 'XMLHttpRequest':
-
-            return jsonify(success=False, message=f'Erro ao definir recrutador: {str(e)}'), 500
-
-
-
-        # Caso contrário, redirecionar com mensagem flash
-
-        flash('Erro ao definir recrutador.', 'danger')
-
-        return redirect(request.referrer)
+    return _rs_handlers.save(action='RECRUITER')
 @app.route('/create_ficha_manual', methods=['POST'])
 @login_required
 def create_ficha_manual():
 
-    if request.method == 'GET':
-
-        # Evita erro quando o template gera link direto; apenas redireciona para a listagem
-
-        return redirect(url_for('banco_rs'))
-
-
-
-    # Suporta tanto POST de formulário quanto JSON (fetch)
-
-    is_json = request.is_json
-
-    if is_json:
-
-        data = request.get_json(silent=True) or {}
-
-        nome_completo = (data.get('nome_completo') or '').strip()
-
-        cpf = re.sub(r'[^0-9]', '', (data.get('cpf') or ''))
-
-        data_nasc = (data.get('data_nasc') or '').strip()
-
-    else:
-
-        nome_completo = request.form.get('nome_completo', '').strip()
-
-        cpf = request.form.get('cpf', '').replace('.', '').replace('-', '').strip()
-
-        data_nasc = request.form.get('data_nasc', '').strip()
-
-
-
-    db = get_sql_server_connection()
-
-    cursor = db.cursor()
-
-
-
-    try:
-
-        # Verifica se o CPF já existe no banco de dados
-
-        cursor.execute('SELECT cpf FROM registration_form WHERE cpf = ?', (cpf,))
-
-        existing_candidate = cursor.fetchone()
-
-
-
-        if existing_candidate:
-
-            if is_json:
-
-                return jsonify({"success": False, "message": "Já existe uma ficha criada com este CPF!"}), 400
-
-            flash('Já existe uma ficha criada com este CPF!', 'warning')
-
-            return redirect(url_for('banco_rs'))
-
-
-
-        # Obtenha todas as colunas válidas da tabela
-
-        if recrutador_bloqueado_para_nova_ficha():
-
-            flash(resposta_recrutador_bloqueado_nova_ficha(), 'danger')
-
-            return redirect(url_for('banco_rs'))
-
-
-
-        cursor.execute('SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME = ?', ('registration_form',))
-
-        valid_columns = {row[0] for row in cursor.fetchall()}
-
-
-
-        # Valida e converte a data de nascimento para o formato correto (YYYY-MM-DD)
-
-        if data_nasc:
-
-            try:
-
-                if "/" in data_nasc:
-
-                    data_nasc = datetime.strptime(data_nasc, '%d/%m/%Y').strftime('%Y-%m-%d')
-
-                else:
-
-                    data_nasc = datetime.strptime(data_nasc, '%Y-%m-%d').strftime('%Y-%m-%d')
-
-            except ValueError:
-
-                if is_json:
-
-                    return jsonify({"success": False, "message": "Formato de data inválido. Use DD/MM/YYYY ou YYYY-MM-DD."}), 400
-
-                flash('Formato de data inválido. Use DD/MM/YYYY ou YYYY-MM-DD.', 'danger')
-
-                return redirect(url_for('banco_rs'))
-
-        else:
-
-            data_nasc = None
-
-
-
-        # Dados para inserção (Sem a coluna ID, pois ela é gerada automaticamente)
-
-        created_at = datetime.now().strftime('%Y-%m-%d %H:%M:%S')
-
-        form_data = {
-
-            'nome_completo': nome_completo,
-
-            'cpf': cpf,
-
-            'data_nasc': data_nasc,
-
-            'created_at': created_at,
-
-            'estado_civil': '',
-
-            'telefone': '',
-
-            'endereco': '',
-
-            'cep': '',
-
-            'complemento': '',
-
-            'bairro': '',
-
-            'numero': '',
-
-            'cidade': '',
-
-            'estado_nasc': '',
-
-            'cidade_nasc': '',
-
-            'idade': '',
-
-            'numero_filhos': '',
-
-            'fumante': '',
-
-            'bebida': '',
-
-            'alergia': '',
-
-            'medicamento': '',
-
-            'genero': '',
-
-            'peso': '',
-
-            'cor_pele': '',
-
-            'tatuagem': '',
-
-            'perfil': '',
-
-            'cargo_indicado': '',
-
-            'empresa1': '',
-
-            'funcao1': '',
-
-            'data_admissao1': '',
-
-            'data_saida1': '',
-
-            'salario1': '',
-
-            'empresa2': '',
-
-            'funcao2': '',
-
-            'data_admissao2': '',
-
-            'data_saida2': '',
-
-            'salario2': '',
-
-            'empresa3': '',
-
-            'funcao3': '',
-
-            'data_admissao3': '',
-
-            'data_saida3': '',
-
-            'salario3': '',
-
-            'observacoes': '',
-
-            'empregos_informais': '',
-
-            'avaliacao_rh': '',
-
-            'assinatura_rh': '',
-
-            'avaliacao_gerencia': '',
-
-            'assinatura_gerencia': '',
-
-            'rota_trabalho': '',
-
-            'cursos': '',
-
-            'curriculo': '',
-
-            'situacao': '',
-
-            'last_updated': ''
-
-        }
-
-        # Filtrar colunas válidas para evitar erros
-
-        form_data = {k: v for k, v in form_data.items() if k in valid_columns}
-
-        # Construa a query dinamicamente
-
-        columns = ', '.join(form_data.keys())
-
-        placeholders = ', '.join(['?' for _ in form_data])
-
-        # Insere os dados (Sem o campo ID)
-
-        cursor.execute(f'INSERT INTO registration_form ({columns}) VALUES ({placeholders})', tuple(form_data.values()))
-
-        db.commit()
-
-
-
-        if is_json:
-
-            return jsonify({"success": True, "cpf": cpf})
-
-        flash('Ficha criada com sucesso!', 'success')
-
-        return redirect(url_for('view_form', cpf=cpf))
-
-
-
-    except Exception as e:
-
-        if is_json:
-
-            return jsonify({"success": False, "message": f"Erro ao criar a ficha: {str(e)}"}), 500
-
-        print(f"Erro ao criar ficha manual: {e}")
-
-        flash('Erro ao criar a ficha.', 'danger')
-
-        return redirect(url_for('banco_rs'))
-
-
-
-    finally:
-
-        cursor.close()
-
-        db.close()
+    return _rs_handlers.create()
 
 
 
@@ -12979,113 +9216,7 @@ def create_ficha_manual():
 
 def create_final_manual():
 
-    """Cria uma ficha manual via JSON (fetch), retornando JSON com CPF ou erro."""
-
-    if not request.is_json:
-
-        return jsonify({"success": False, "message": "Conteúdo inválido. Envie JSON."}), 400
-
-    data = request.get_json(silent=True) or {}
-
-    nome_completo = (data.get('nome_completo') or '').strip()
-
-    cpf = re.sub(r'[^0-9]', '', (data.get('cpf') or ''))
-
-    data_nasc = (data.get('data_nasc') or '').strip()
-
-
-
-    if not nome_completo or not cpf:
-
-        return jsonify({"success": False, "message": "Nome completo e CPF são obrigatórios."}), 400
-
-
-
-    db = get_sql_server_connection()
-
-    cursor = db.cursor()
-
-    try:
-
-        cursor.execute('SELECT cpf FROM registration_form WHERE cpf = ?', (cpf,))
-
-        if cursor.fetchone():
-
-            return jsonify({"success": False, "message": "Já existe uma ficha criada com este CPF!"}), 400
-
-
-
-        if data_nasc:
-
-            try:
-
-                if "/" in data_nasc:
-
-                    data_nasc = datetime.strptime(data_nasc, '%d/%m/%Y').strftime('%Y-%m-%d')
-
-                else:
-
-                    data_nasc = datetime.strptime(data_nasc, '%Y-%m-%d').strftime('%Y-%m-%d')
-
-            except ValueError:
-
-                return jsonify({"success": False, "message": "Formato de data inválido. Use DD/MM/YYYY ou YYYY-MM-DD."}), 400
-
-        else:
-
-            data_nasc = None
-
-
-
-        # Obtenha colunas válidas
-
-        cursor.execute('SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME = ?', ('registration_form',))
-
-        valid_columns = {row[0] for row in cursor.fetchall()}
-
-
-
-        created_at = datetime.now().strftime('%Y-%m-%d %H:%M:%S')
-
-        form_data = {k: v for k, v in {
-
-            'nome_completo': nome_completo,
-
-            'cpf': cpf,
-
-            'data_nasc': data_nasc,
-
-            'created_at': created_at,
-
-            'situacao': '',
-
-            'last_updated': ''
-
-        }.items() if k in valid_columns}
-
-
-
-        columns = ', '.join(form_data.keys())
-
-        placeholders = ', '.join(['?' for _ in form_data])
-
-        cursor.execute(f'INSERT INTO registration_form ({columns}) VALUES ({placeholders})', tuple(form_data.values()))
-
-        db.commit()
-
-        return jsonify({"success": True, "cpf": cpf})
-
-    except Exception as e:
-
-        db.rollback()
-
-        return jsonify({"success": False, "message": f"Erro ao criar a ficha: {str(e)}"}), 500
-
-    finally:
-
-        cursor.close()
-
-        db.close()
+    return _rs_handlers.create()
 
 
 
@@ -13223,287 +9354,13 @@ def admin_report():
 
 def _processar_arquivo_erro(filepath):
 
-    """Processa um arquivo de erro e tenta salvar os dados no banco"""
-
-    try:
-
-        with open(filepath, 'r', encoding='utf-8') as f:
-
-            error_data = json.load(f)
-
-
-
-        cpf = error_data.get('cpf')
-
-        dados_form = error_data.get('dados_formulario', {})
-
-
-
-        # Verificar se já existe no banco
-
-        db = get_sql_server_connection()
-
-        cursor = db.cursor()
-
-
-
-        try:
-
-            cursor.execute('SELECT id FROM registration_form WHERE cpf = ?', (cpf,))
-
-            existing = cursor.fetchone()
-
-
-
-            if existing:
-
-                # O registro já existe, então não precisa recuperar
-
-                os.rename(filepath, filepath + '.processed')
-
-                return {'success': True, 'cpf': cpf, 'message': 'Registro já existe no banco'}
-
-
-
-            # Prepara para inserção no banco
-
-            # Remove campos que podem causar problemas
-
-            for field in ['id', 'created_at', 'last_updated']:
-
-                if field in dados_form:
-
-                    dados_form.pop(field)
-
-
-
-            # Obter colunas válidas
-
-            cursor.execute("SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME = 'registration_form'")
-
-            valid_columns = [row[0] for row in cursor.fetchall()]
-
-
-
-            # Filtrar para colunas válidas
-
-            dados_filtered = {k: v for k, v in dados_form.items() if k in valid_columns}
-
-
-
-            # Preparar query
-
-            columns = list(dados_filtered.keys())
-
-            placeholders = ', '.join(['?' for _ in columns])
-
-            values = [dados_filtered[col] for col in columns]
-
-
-
-            # Inserir no banco
-
-            cursor.execute(f'''
-
-                INSERT INTO registration_form ({', '.join(columns)}, created_at, last_updated)
-
-                VALUES ({placeholders}, GETDATE(), GETDATE())
-
-            ''', values)
-
-
-
-            # Registrar no log
-
-            cursor.execute('''
-
-                INSERT INTO log_salvamentos (cpf, acao, mensagem, data_hora)
-
-                VALUES (?, ?, ?, GETDATE())
-
-            ''', (cpf, "RECUPERAÇÃO", f"Registro recuperado de arquivo de erro {os.path.basename(filepath)}"))
-
-
-
-            db.commit()
-
-
-
-            # Marcar arquivo como processado
-
-            os.rename(filepath, filepath + '.processed')
-
-
-
-            return {'success': True, 'cpf': cpf, 'message': 'Registro recuperado com sucesso'}
-
-
-
-        except Exception as db_error:
-
-            db.rollback()
-
-            return {'success': False, 'cpf': cpf, 'message': f"Erro ao processar: {str(db_error)}"}
-
-
-
-        finally:
-
-            cursor.close()
-
-            db.close()
-
-
-
-    except Exception as e:
-
-        return {'success': False, 'cpf': 'Desconhecido', 'message': f"Erro ao ler arquivo: {str(e)}"}
+    return {'success': False, 'message': 'Use a comparação no catálogo de recuperação.'}
 
 
 
 def _processar_arquivo_backup(filepath):
 
-    """Processa um arquivo de backup e tenta salvar os dados no banco"""
-
-    try:
-
-        with open(filepath, 'r', encoding='utf-8') as f:
-
-            backup_data = json.load(f)
-
-
-
-        cpf = backup_data.get('cpf')
-
-
-
-        # Se não tiver CPF, não é possível processar
-
-        if not cpf:
-
-            return {'success': False, 'cpf': 'Desconhecido', 'message': 'CPF não encontrado no arquivo de backup'}
-
-
-
-        # Verificar se já existe no banco
-
-        db = get_sql_server_connection()
-
-        cursor = db.cursor()
-
-
-
-        try:
-
-            cursor.execute('SELECT id FROM registration_form WHERE cpf = ?', (cpf,))
-
-            existing = cursor.fetchone()
-
-
-
-            if existing:
-
-                # O registro já existe, não precisa recuperar
-
-                os.rename(filepath, filepath + '.processed')
-
-                return {'success': True, 'cpf': cpf, 'message': 'Registro já existe no banco'}
-
-
-
-            # Prepara para inserção no banco
-
-            # Remove campos que podem causar problemas
-
-            for field in ['id', 'created_at', 'last_updated']:
-
-                if field in backup_data:
-
-                    backup_data.pop(field)
-
-
-
-            # Obter colunas válidas
-
-            cursor.execute("SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME = 'registration_form'")
-
-            valid_columns = [row[0] for row in cursor.fetchall()]
-
-
-
-            # Filtrar para colunas válidas
-
-            dados_filtered = {k: v for k, v in backup_data.items() if k in valid_columns}
-
-
-
-            # Preparar query
-
-            columns = list(dados_filtered.keys())
-
-            placeholders = ', '.join(['?' for _ in columns])
-
-            values = [dados_filtered[col] for col in columns]
-
-
-
-            # Inserir no banco
-
-            cursor.execute(f'''
-
-                INSERT INTO registration_form ({', '.join(columns)}, created_at, last_updated)
-
-                VALUES ({placeholders}, GETDATE(), GETDATE())
-
-            ''', values)
-
-
-
-            # Registrar no log
-
-            cursor.execute('''
-
-                INSERT INTO log_salvamentos (cpf, acao, mensagem, data_hora)
-
-                VALUES (?, ?, ?, GETDATE())
-
-            ''', (cpf, "RECUPERAÇÃO", f"Registro recuperado de arquivo de backup {os.path.basename(filepath)}"))
-
-
-
-            db.commit()
-
-
-
-            # Marcar arquivo como processado
-
-            os.rename(filepath, filepath + '.processed')
-
-
-
-            return {'success': True, 'cpf': cpf, 'message': 'Backup recuperado com sucesso'}
-
-
-
-        except Exception as db_error:
-
-            db.rollback()
-
-            return {'success': False, 'cpf': cpf, 'message': f"Erro ao processar: {str(db_error)}"}
-
-
-
-        finally:
-
-            cursor.close()
-
-            db.close()
-
-
-
-    except Exception as e:
-
-        return {'success': False, 'cpf': 'Desconhecido', 'message': f"Erro ao ler arquivo: {str(e)}"}
+    return {'success': False, 'message': 'Use a comparação no catálogo de recuperação.'}
 
 
 
@@ -13520,203 +9377,7 @@ def local_recovery():
 @admin_required
 def admin_recovery():
 
-    """Interface administrativa para recuperar fichas que falharam no salvamento."""
-
-    error_dir = os.path.join('static', 'errors')
-
-    backup_dir = os.path.join('static', 'backups')
-
-
-
-    # Garante que os diretórios existem
-
-    if not os.path.exists(error_dir):
-
-        os.makedirs(error_dir)
-
-    if not os.path.exists(backup_dir):
-
-        os.makedirs(backup_dir)
-
-
-
-    # Recuperar arquivos de erro e backup
-
-    error_files = []
-
-    backup_files = []
-
-
-
-    # Lista os arquivos de erro
-
-    for file in os.listdir(error_dir):
-
-        if file.endswith('.json'):
-
-            try:
-
-                with open(os.path.join(error_dir, file), 'r', encoding='utf-8') as f:
-
-                    data = json.load(f)
-
-                    error_files.append({
-
-                        'filename': file,
-
-                        'cpf': data.get('cpf', 'Desconhecido'),
-
-                        'tipo_erro': data.get('tipo_erro', 'Desconhecido'),
-
-                        'timestamp': data.get('timestamp', 'Desconhecido'),
-
-                        'mensagem': data.get('mensagem', '')[:150] + '...' if len(data.get('mensagem', '')) > 150 else data.get('mensagem', '')
-
-                    })
-
-            except Exception as e:
-
-                error_files.append({
-
-                    'filename': file,
-
-                    'cpf': 'Erro ao ler',
-
-                    'tipo_erro': 'Erro de Leitura',
-
-                    'timestamp': '-',
-
-                    'mensagem': f"Erro ao ler arquivo: {str(e)}"
-
-                })
-
-
-
-    # Lista os arquivos de backup
-
-    for file in os.listdir(backup_dir):
-
-        if file.endswith('.json'):
-
-            parts = file.split('_')
-
-            if len(parts) >= 2:
-
-                cpf = parts[0]
-
-                timestamp = '_'.join(parts[1:]).replace('.json', '')
-
-                backup_files.append({
-
-                    'filename': file,
-
-                    'cpf': cpf,
-
-                    'timestamp': timestamp
-
-                })
-
-
-
-    # Processa a tentativa de recuperação se for uma solicitação POST
-
-    if request.method == 'POST':
-
-        action = request.form.get('action')
-
-        file_to_process = request.form.get('file')
-
-
-
-        if action == 'recover_error':
-
-            result = _processar_arquivo_erro(os.path.join(error_dir, file_to_process))
-
-            if result.get('success'):
-
-                flash(f"Registro recuperado com sucesso para o CPF: {result.get('cpf')}", 'success')
-
-            else:
-
-                flash(f"Falha ao recuperar registro: {result.get('message')}", 'danger')
-
-
-
-        elif action == 'recover_backup':
-
-            result = _processar_arquivo_backup(os.path.join(backup_dir, file_to_process))
-
-            if result.get('success'):
-
-                flash(f"Backup recuperado com sucesso para o CPF: {result.get('cpf')}", 'success')
-
-            else:
-
-                flash(f"Falha ao recuperar backup: {result.get('message')}", 'danger')
-
-
-
-        elif action == 'recover_all':
-
-            total_success = 0
-
-            total_failure = 0
-
-
-
-            # Processa todos os arquivos de erro
-
-            for error_file in error_files:
-
-                result = _processar_arquivo_erro(os.path.join(error_dir, error_file['filename']))
-
-                if result.get('success'):
-
-                    total_success += 1
-
-                else:
-
-                    total_failure += 1
-
-
-
-            # Processa todos os arquivos de backup que não foram processados nos erros
-
-            for backup_file in backup_files:
-
-                # Verifica se o CPF já foi processado com sucesso
-
-                if backup_file['cpf'] not in [ef['cpf'] for ef in error_files if ef['cpf'] in [r.get('cpf') for r in [_processar_arquivo_erro(os.path.join(error_dir, ef['filename'])) for ef in error_files] if r.get('success')]]:
-
-                    result = _processar_arquivo_backup(os.path.join(backup_dir, backup_file['filename']))
-
-                    if result.get('success'):
-
-                        total_success += 1
-
-                    else:
-
-                        total_failure += 1
-
-
-
-            if total_success > 0:
-
-                flash(f"Recuperação em massa concluída. {total_success} registros recuperados com sucesso. {total_failure} falhas.", 'success' if total_failure == 0 else 'warning')
-
-            else:
-
-                flash(f"Falha na recuperação em massa. {total_failure} operações falharam.", 'danger')
-
-
-
-        # Redireciona para atualizar a lista após o processamento
-
-        return redirect(url_for('admin_recovery'))
-
-
-
-    return render_template('admin_recovery.html', error_files=error_files, backup_files=backup_files)
+    return _rs_handlers.recovery_page()
 
 
 
@@ -13726,105 +9387,7 @@ def admin_recovery():
 
 def sync_local_backup():
 
-    """
-
-    Rota para sincronizar backups locais com o servidor.
-
-    Esta rota recebe dados de backups armazenados em localStorage e os salva no servidor.
-
-    """
-
-    try:
-
-        data = request.get_json()
-
-        if not data or 'cpf' not in data or 'backup_data' not in data:
-
-            return jsonify(success=False, message="Dados incompletos"), 400
-
-
-
-        cpf = data['cpf']
-
-        backup_data = data['backup_data']
-
-        timestamp = data.get('timestamp', datetime.now().isoformat())
-
-
-
-        # Criar diretório de backups se não existir
-
-        backup_dir = os.path.join('static', 'backups')
-
-        if not os.path.exists(backup_dir):
-
-            os.makedirs(backup_dir)
-
-
-
-        # Salvar o backup no servidor com timestamp
-
-        filename = f"{cpf}_{datetime.fromisoformat(timestamp.replace('Z', '+00:00')).strftime('%Y%m%d_%H%M%S')}.json"
-
-        filepath = os.path.join(backup_dir, filename)
-
-
-
-        with open(filepath, 'w', encoding='utf-8') as f:
-
-            json.dump({
-
-                'cpf': cpf,
-
-                'data': backup_data,
-
-                'timestamp': timestamp,
-
-                'origin': 'client_backup',
-
-                'username': current_user.username
-
-            }, f, ensure_ascii=False, indent=4)
-
-
-
-        # Registrar em log
-
-        try:
-
-            db = get_sql_server_connection()
-
-            cursor = db.cursor()
-
-            cursor.execute('''
-
-                INSERT INTO log_salvamentos (cpf, acao, mensagem, data_hora)
-
-                VALUES (?, ?, ?, CURRENT_TIMESTAMP)
-
-            ''', (cpf, "BACKUP-SYNC", f"Backup local sincronizado: {filename}"))
-
-            db.commit()
-
-            cursor.close()
-
-            db.close()
-
-        except Exception as log_error:
-
-            print(f"Erro ao registrar log de sincronização: {str(log_error)}")
-
-
-
-        return jsonify(success=True, message="Backup sincronizado com sucesso"), 200
-
-
-
-    except Exception as e:
-
-        print(f"Erro ao sincronizar backup local: {str(e)}")
-
-        return jsonify(success=False, message=f"Erro: {str(e)}"), 500
+    return _rs_handlers.sync()
 
 
 
@@ -13836,171 +9399,7 @@ def sync_local_backup():
 
 def admin_backups():
 
-    """
-
-    Interface administrativa para gerenciar backups
-
-    """
-
-    # Diretório onde os backups são armazenados
-
-    backup_dir = os.path.join('static', 'backups')
-
-    if not os.path.exists(backup_dir):
-
-        os.makedirs(backup_dir)
-
-
-
-    # Listar todos os arquivos de backup
-
-    backup_files = []
-
-    for filename in os.listdir(backup_dir):
-
-        if filename.endswith('.json'):
-
-            try:
-
-                filepath = os.path.join(backup_dir, filename)
-
-                with open(filepath, 'r', encoding='utf-8') as f:
-
-                    try:
-
-                        backup_data = json.load(f)
-
-                        # Extrair CPF do nome do arquivo (formato: cpf_timestamp.json)
-
-                        cpf = filename.split('_')[0] if '_' in filename else 'desconhecido'
-
-                        timestamp = backup_data.get('timestamp', 'desconhecido')
-
-
-
-                        # Formatar a data para exibição
-
-                        try:
-
-                            date_obj = datetime.fromisoformat(timestamp.replace('Z', '+00:00'))
-
-                            formatted_date = date_obj.strftime('%d/%m/%Y %H:%M:%S')
-
-                        except:
-
-                            formatted_date = timestamp
-
-
-
-                        backup_files.append({
-
-                            'cpf': cpf,
-
-                            'filename': filename,
-
-                            'timestamp': timestamp,
-
-                            'formatted_date': formatted_date,
-
-                            'size': os.path.getsize(filepath),
-
-                            'username': backup_data.get('username', 'desconhecido')
-
-                        })
-
-                    except json.JSONDecodeError:
-
-                        # Arquivo inválido
-
-                        backup_files.append({
-
-                            'cpf': 'erro',
-
-                            'filename': filename,
-
-                            'timestamp': 'erro',
-
-                            'formatted_date': 'Arquivo inválido',
-
-                            'size': os.path.getsize(filepath),
-
-                            'username': 'desconhecido'
-
-                        })
-
-            except Exception as e:
-
-                print(f"Erro ao processar arquivo de backup {filename}: {e}")
-
-
-
-    # Ordenar por data (mais recente primeiro)
-
-    backup_files.sort(key=lambda x: x.get('timestamp', ''), reverse=True)
-
-
-
-    # Processar ações no POST
-
-    if request.method == 'POST':
-
-        action = request.form.get('action')
-
-        selected_file = request.form.get('filename')
-
-
-
-        if action == 'restore' and selected_file:
-
-            # Recuperar o backup
-
-            try:
-
-                filepath = os.path.join(backup_dir, selected_file)
-
-                result = _processar_arquivo_backup(filepath)
-
-
-
-                if result.get('success'):
-
-                    flash(f"Backup recuperado com sucesso para CPF {result.get('cpf')}", 'success')
-
-                else:
-
-                    flash(f"Falha ao recuperar backup: {result.get('message')}", 'danger')
-
-            except Exception as e:
-
-                flash(f"Erro ao recuperar backup: {str(e)}", 'danger')
-
-
-
-        elif action == 'delete' and selected_file:
-
-            # Excluir o backup
-
-            try:
-
-                filepath = os.path.join(backup_dir, selected_file)
-
-                os.remove(filepath)
-
-                flash(f"Backup {selected_file} excluído com sucesso", 'success')
-
-            except Exception as e:
-
-                flash(f"Erro ao excluir backup: {str(e)}", 'danger')
-
-
-
-        # Redireciona para atualizar a lista
-
-        return redirect(url_for('admin_backups'))
-
-
-
-    return render_template('admin_backups.html', backup_files=backup_files)
+    return _rs_handlers.recovery_page()
 
 
 
@@ -14010,157 +9409,7 @@ def admin_backups():
 
 def upload_curriculo():
 
-    try:
-
-        if 'curriculo' not in request.files:
-
-            return jsonify({'success': False, 'message': 'Nenhum arquivo enviado'})
-
-
-
-        file = request.files['curriculo']
-
-        if file.filename == '':
-
-            return jsonify({'success': False, 'message': 'Nenhum arquivo selecionado'})
-
-
-
-        if file:
-
-            # Garante que o nome do arquivo é seguro
-
-            filename = secure_filename(file.filename)
-
-            if not allowed_curriculo_file(filename):
-
-                return jsonify({'success': False, 'message': 'Tipo de arquivo nao suportado. Use PDF, DOC, DOCX, TXT, JPG, JPEG, PNG ou WEBP.'})
-
-            file.stream.seek(0, os.SEEK_END)
-
-            file_size = file.stream.tell()
-
-            file.stream.seek(0)
-
-            if file_size > MAX_CURRICULO_SIZE:
-
-                return jsonify({'success': False, 'message': 'Arquivo muito grande. Tamanho maximo: 10MB'})
-
-
-
-            # Garante que o diretório de uploads existe
-
-            upload_dir = os.path.join('static', 'uploads')
-
-            if not os.path.exists(upload_dir):
-
-                os.makedirs(upload_dir)
-
-                print(f"Diretório de uploads criado: {upload_dir}")
-
-
-
-            # Salva o arquivo na pasta de uploads
-
-            file_path = os.path.join(upload_dir, filename)
-
-            file.save(file_path)
-
-
-
-            # Verifica se o arquivo foi salvo corretamente
-
-            if os.path.exists(file_path):
-
-                print(f"Arquivo salvo com sucesso: {file_path}")
-
-
-
-                # ATUALIZA O BANCO DE DADOS com o nome do arquivo
-
-                # Obtém o CPF do usuário logado ou de um campo hidden no formulário
-
-                cpf = request.form.get('cpf')
-
-
-
-                if cpf:
-
-                    try:
-
-                        db = get_sql_server_connection()
-
-                        cursor = db.cursor()
-
-
-
-                        # Atualiza o campo curriculo na tabela registration_form
-
-                        cursor.execute('''
-
-                            UPDATE registration_form
-
-                            SET curriculo = ?, last_updated = CURRENT_TIMESTAMP
-
-                            WHERE cpf = ?
-
-                        ''', (filename, cpf))
-
-
-
-                        # Verifica se a atualização foi bem-sucedida
-
-                        if cursor.rowcount > 0:
-
-                            print(f"Banco de dados atualizado com sucesso para CPF: {cpf}")
-
-                            db.commit()
-
-                        else:
-
-                            print(f"Nenhum registro encontrado para CPF: {cpf}")
-
-
-
-                        cursor.close()
-
-                        db.close()
-
-
-
-                    except Exception as db_error:
-
-                        print(f"Erro ao atualizar banco de dados: {str(db_error)}")
-
-                        # Continua mesmo se falhar a atualização do banco
-
-
-
-                return jsonify({
-
-                    'success': True,
-
-                    'message': 'Currículo enviado com sucesso!',
-
-                    'filename': filename,
-
-                    'url': url_for('static', filename=f'uploads/{filename}')
-
-                })
-
-            else:
-
-                print(f"Erro: Arquivo não foi salvo em {file_path}")
-
-                return jsonify({'success': False, 'message': 'Erro ao salvar o arquivo'})
-
-
-
-    except Exception as e:
-
-        print(f"Erro no upload do currículo: {str(e)}")
-
-        return jsonify({'success': False, 'message': str(e)})
+    return _rs_handlers.save(action='UPLOAD')
 
 
 
@@ -14170,112 +9419,7 @@ def upload_curriculo():
 
 def upload_formulario_pessoas_inspiram():
 
-    db = None
-
-    cursor = None
-
-    try:
-
-        field_name = 'formulario_pessoas_inspiram'
-
-        if field_name not in request.files:
-
-            return jsonify({'success': False, 'message': 'Nenhum arquivo enviado'})
-
-        file = request.files[field_name]
-
-        if file.filename == '':
-
-            return jsonify({'success': False, 'message': 'Nenhum arquivo selecionado'})
-
-        original_filename = secure_filename(file.filename)
-
-        if not allowed_formulario_pessoas_inspiram_file(original_filename):
-
-            return jsonify({'success': False, 'message': 'Tipo de arquivo nao suportado. Use PDF, JPG, JPEG, PNG ou WEBP.'})
-
-        if get_upload_size(file) > MAX_FORMULARIO_PESSOAS_INSPIRAM_SIZE:
-
-            return jsonify({'success': False, 'message': 'Arquivo muito grande. Tamanho maximo: 10MB'})
-
-        cpf = str(request.form.get('cpf') or '').strip()
-
-        if not cpf:
-
-            return jsonify({'success': False, 'message': 'CPF nao informado para vincular o formulario.'})
-
-        db = get_sql_server_connection()
-
-        cursor = db.cursor()
-
-        ensure_registration_form_column(cursor, FORMULARIO_PESSOAS_INSPIRAM_COLUMN, 'NVARCHAR(255) NULL')
-
-        cursor.execute('SELECT id FROM registration_form WHERE cpf = ?', (cpf,))
-
-        if not cursor.fetchone():
-
-            return jsonify({'success': False, 'message': 'Ficha nao encontrada para o CPF informado.'})
-
-        upload_dir = os.path.join('static', 'uploads')
-
-        if not os.path.exists(upload_dir):
-
-            os.makedirs(upload_dir)
-
-            print(f"Diretorio de uploads criado: {upload_dir}")
-
-        filename = build_formulario_pessoas_inspiram_filename(original_filename, cpf)
-
-        file_path = os.path.join(upload_dir, filename)
-
-        file.save(file_path)
-
-        if not os.path.exists(file_path):
-
-            return jsonify({'success': False, 'message': 'Erro ao salvar o arquivo'})
-
-        cursor.execute(
-            f'''
-            UPDATE registration_form
-            SET {FORMULARIO_PESSOAS_INSPIRAM_COLUMN} = ?, last_updated = CURRENT_TIMESTAMP
-            WHERE cpf = ?
-            ''',
-            (filename, cpf)
-        )
-
-        db.commit()
-
-        return jsonify({
-
-            'success': True,
-
-            'message': 'Formulario enviado com sucesso!',
-
-            'filename': filename,
-
-            'url': url_for('static', filename=f'uploads/{filename}')
-
-        })
-
-    except Exception as e:
-
-        if db:
-
-            db.rollback()
-
-        print(f"Erro no upload do formulario Pessoas que Inspiram Pessoas: {str(e)}")
-
-        return jsonify({'success': False, 'message': str(e)})
-
-    finally:
-
-        if cursor:
-
-            cursor.close()
-
-        if db:
-
-            db.close()
+    return _rs_handlers.save(action='UPLOAD')
 
 
 @app.route('/get_recruiter', methods=['GET'])
@@ -15167,7 +10311,7 @@ def display_tv():
 
     except Exception as e:
 
-        print(f"Erro ao carregar display_tv: {e}")
+        logger.debug('legacy_event line=%s', 15170)
 
         return render_template(
 
@@ -15268,13 +10412,34 @@ def api_tickets_dp():
 
 
 
+
+_rs_service = _RSFormService(_rs_connection)
+_rs_recovery_path = os.environ.get('RS_RECOVERY_DIR') or (_RS_PRIVATE / ('validation_recovery' if os.environ.get('RS_DATABASE', '').startswith('SistemaRS_Validation_') else 'recovery'))
+_rs_recovery = _RSRecoveryStore(_rs_recovery_path)
+_rs_handlers = _RSHandlers(_rs_service, _rs_recovery, globals())
+_rs_observe(app, _RS_PRIVATE / 'logs')
+_rs_install(app, _rs_handlers, login_required)
+_rs_json_default = app.json.default
+def _rs_json_value(value):
+    if isinstance(value, date) and not isinstance(value, datetime):
+        return value.isoformat()
+    if isinstance(value, (bytes, bytearray, memoryview)):
+        return bytes(value).hex()
+    return _rs_json_default(value)
+app.json.default = _rs_json_value
+@login_manager.unauthorized_handler
+def _rs_login_expired():
+    if request.method == 'POST' or request.headers.get('X-Requested-With') == 'XMLHttpRequest':
+        return jsonify(success=False, code='session_expired', message='Sessão expirada. Entre novamente e compare o rascunho antes de salvar.'), 401
+    return redirect(url_for('login', next=request.url))
+
 if __name__ == "__main__":
     bind_host = os.environ.get('HOST', '0.0.0.0')
     access_host = os.environ.get('ACCESS_HOST', '192.168.0.79')
     port = int(os.environ.get('PORT', '5050'))
-    debug = os.environ.get('FLASK_DEBUG', '1').lower() in ('1', 'true', 'yes')
+    debug = os.environ.get('FLASK_DEBUG', '0').lower() in ('1', 'true', 'yes')
 
-    print(f"Servidor escutando em {bind_host}:{port}")
-    print(f"Acesso na rede esperado em http://{access_host}:{port}")
+    logger.debug('legacy_event line=%s', 15277)
+    logger.debug('legacy_event line=%s', 15278)
 
-    socketio.run(app, host=bind_host, port=port, debug=debug)
+    socketio.run(app, host=bind_host, port=port, debug=False, use_reloader=False, log_output=False)

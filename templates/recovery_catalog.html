@@ -1,0 +1,9 @@
+<!doctype html><html lang="pt-BR"><meta charset="utf-8"><title>Recuperação de fichas</title>
+<style>body{font:16px system-ui;margin:2rem}table{border-collapse:collapse;width:100%}td,th{padding:.6rem;border-bottom:1px solid #ddd;text-align:left}</style>
+<body><h1>Recuperação de fichas</h1><p>Compare as versões antes de recuperar. Os rascunhos não são aplicados automaticamente.</p>
+<form method="get"><label>CPF <input name="cpf" value="{{ cpf }}"></label><button>Pesquisar</button></form>
+<p>{{ catalog.total }} versões encontradas. Página {{ catalog.page }}.</p>
+<table><tr><th>CPF</th><th>Última ocorrência</th><th>Tipo</th><th>Repetições</th><th>Arquivo</th><th></th></tr>
+{% for item in catalog['items'] %}<tr><td>{{ item.cpf }}</td><td>{{ item.last_seen }}</td><td>{{ item.code }}{% if item.archived %} (arquivo histórico){% endif %}</td><td>{{ item.occurrences }}</td><td>{{ item.source or 'Rascunho do sistema' }}</td><td><a href="{{ url_for('rs_recovery_detail',key=item.id) }}">Comparar</a></td></tr>{% endfor %}</table>
+{% if catalog.page > 1 %}<a href="?cpf={{ cpf }}&page={{ catalog.page-1 }}">Anterior</a>{% endif %}
+{% if catalog.page*50 < catalog.total %}<a href="?cpf={{ cpf }}&page={{ catalog.page+1 }}">Próxima</a>{% endif %}</body></html>

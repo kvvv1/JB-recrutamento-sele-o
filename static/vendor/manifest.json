@@ -1,0 +1,27 @@
+{
+  "jquery.min.js": {
+    "url": "https://code.jquery.com/jquery-3.6.0.min.js",
+    "sha256": "ff1523fb7389539c84c65aba19260648793bb4f5e29329d2ee8804bc37a3fe6e",
+    "bytes": 89501
+  },
+  "bootstrap.bundle.min.js": {
+    "url": "https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js",
+    "sha256": "aa53d582f97eb594c2a5cc5824574707f9ba9837bce3046bfa5f3556860f4e04",
+    "bytes": 80421
+  },
+  "select2.min.js": {
+    "url": "https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/js/select2.min.js",
+    "sha256": "f7244fff610595b944f76bf3080d74e3af42b5dd234f8f079e698cc39ac966b0",
+    "bytes": 73163
+  },
+  "jquery.mask.min.js": {
+    "url": "https://cdnjs.cloudflare.com/ajax/libs/jquery.mask/1.14.16/jquery.mask.min.js",
+    "sha256": "2a0db34dc14ef4b5ce73b230701c7561e5012667a4c9cb274ecab646e1474995",
+    "bytes": 8327
+  },
+  "socket.io.min.js": {
+    "url": "https://cdn.socket.io/4.0.0/socket.io.min.js",
+    "sha256": "3030e83ceb32702ada126cb0a3703d29a425ea8e4d46614cfeb94aa1b91cc566",
+    "bytes": 64333
+  }
+}

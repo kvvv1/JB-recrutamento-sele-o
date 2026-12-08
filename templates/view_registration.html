@@ -651,77 +651,7 @@ Sistema RS - Atualizar Ficha
         </div>
 
         <!-- Script para validar seleção de recrutador -->
-        <script>
-            document.addEventListener('DOMContentLoaded', function () {
-                const recrutadorSelect = document.getElementById('recrutador-select');
-                const registrationForm = document.getElementById('registrationForm');
 
-                // Salva o valor atual para restaurar caso necessário
-                let valorOriginal = recrutadorSelect.value;
-
-                registrationForm.addEventListener('submit', function (event) {
-                    if (recrutadorSelect.value === "") {
-                        event.preventDefault();
-                        alert('Por favor, selecione um recrutador antes de salvar.');
-                        return false;
-                    }
-                });
-
-                // Quando o select for alterado, atualize o valor salvo e force um evento de mudança
-                recrutadorSelect.addEventListener('change', function () {
-                    if (recrutadorSelect.value !== "") {
-                        valorOriginal = recrutadorSelect.value;
-
-                        // Força o salvamento automático quando o recrutador for alterado
-                        const recrutadorValue = recrutadorSelect.value;
-                        console.log("Recrutador selecionado: " + recrutadorValue);
-
-                        // Usa AJAX para salvar imediatamente o recrutador
-                        fetch('/set_recruiter', {
-                            method: 'POST',
-                            headers: {
-                                'Content-Type': 'application/x-www-form-urlencoded',
-                                'X-Requested-With': 'XMLHttpRequest'
-                            },
-                            body: `cpf=${document.getElementById('cpf').value}&recrutador=${recrutadorValue}`
-                        })
-                            .then(response => response.json())
-                            .then(data => {
-                                console.log("Recrutador salvo:", data);
-                                if (data.success) {
-                                    // Notifica o usuário que o recrutador foi salvo
-                                    const autoSavePopup = document.getElementById('auto-save-popup');
-                                    if (autoSavePopup) {
-                                        autoSavePopup.textContent = 'Recrutador salvo com sucesso!';
-                                        autoSavePopup.classList.add('success');
-                                        autoSavePopup.classList.add('show');
-                                        setTimeout(() => {
-                                            autoSavePopup.classList.remove('show');
-                                        }, 3000);
-                                    }
-                                }
-                            })
-                            .catch(error => {
-                                console.error("Erro ao salvar recrutador:", error);
-                            });
-                    }
-                });
-
-                // Ao perder o foco, se estiver vazio, restaure para o valor original
-                recrutadorSelect.addEventListener('blur', function () {
-                    if (recrutadorSelect.value === "" && valorOriginal !== "") {
-                        recrutadorSelect.value = valorOriginal;
-                    }
-                });
-
-                // Executa change uma vez para garantir que o recrutador atual seja salvo
-                if (recrutadorSelect.value !== "") {
-                    // Simula um evento de mudança para salvar o recrutador atual
-                    const event = new Event('change');
-                    recrutadorSelect.dispatchEvent(event);
-                }
-            });
-        </script>
 
         <!-- Modal removido pois não é mais necessário -->
 
@@ -813,7 +743,7 @@ Sistema RS - Atualizar Ficha
 </div>
 
 
-<form id="registrationForm"
+<form id="registrationForm" data-record-id="{{ form_data.id or '' }}" data-version="{{ form_data.version or '' }}" data-actor="{{ rs_actor }}"
     action="{{ url_for('submit_form') if not form_data.id else url_for('update_form', cpf=form_data.cpf, _external=True) }}"
     method="POST" enctype="multipart/form-data">
 
@@ -899,6 +829,7 @@ Sistema RS - Atualizar Ficha
             console.log('FormData criado, enviando para /upload_curriculo...');
 
             try {
+                await window.formManager.prepareExternal(formData);
                 const response = await fetch('/upload_curriculo', {
                     method: 'POST',
                     body: formData
@@ -913,6 +844,7 @@ Sistema RS - Atualizar Ficha
                 }
 
                 const result = await response.json();
+                window.formManager.applyExternal(result);
                 console.log('Resultado do upload:', result);
 
                 if (result.success) {
@@ -953,6 +885,7 @@ Sistema RS - Atualizar Ficha
                     uploadStatus.innerHTML = `<div class="alert alert-danger">Erro ao enviar o currículo: ${result.message}</div>`;
                 }
             } catch (error) {
+                window.formManager?.finishExternal();
                 console.error('Erro no upload:', error);
                 uploadStatus.innerHTML = '<div class="alert alert-danger">Erro ao enviar o currículo. Verifique sua conexão e tente novamente.</div>';
             } finally {
@@ -1047,6 +980,7 @@ Sistema RS - Atualizar Ficha
             }
 
             try {
+                await window.formManager.prepareExternal(formData);
                 const response = await fetch('/upload_formulario_pessoas_inspiram', {
                     method: 'POST',
                     body: formData
@@ -1057,6 +991,7 @@ Sistema RS - Atualizar Ficha
                 }
 
                 const result = await response.json();
+                window.formManager.applyExternal(result);
 
                 if (result.success) {
                     uploadStatus.innerHTML = '<div class="alert alert-success">Formulario enviado com sucesso!</div>';
@@ -1092,6 +1027,7 @@ Sistema RS - Atualizar Ficha
                     uploadStatus.innerHTML = `<div class="alert alert-danger">Erro ao enviar o formulario: ${result.message}</div>`;
                 }
             } catch (error) {
+                window.formManager?.finishExternal();
                 console.error('Erro no upload do formulario:', error);
                 uploadStatus.innerHTML = '<div class="alert alert-danger">Erro ao enviar o formulario. Verifique sua conexao e tente novamente.</div>';
             } finally {
@@ -1314,7 +1250,10 @@ Sistema RS - Atualizar Ficha
                         <option value="{{ i }}" {% if form_data.numero_filhos==i %}selected{% endif %}>{{ i }}
                         </option>
                         {% endfor %}
-                    </select>
+                    </select><div id="filhos_idades">{% for child in range(1,11) %}
+<div data-child-index="{{ child }}"><label for="idade_filho_{{ child }}">Idade do filho {{ child }}:</label>
+<input type="number" class="form-control" id="idade_filho_{{ child }}" name="idade_filho_{{ child }}" min="0" max="120" value="{{ form_data.get('idade_filho_' ~ child) or '' }}"></div>
+{% endfor %}</div>
                 </div>
 
 
@@ -1938,28 +1877,20 @@ Sistema RS - Atualizar Ficha
 </div>
 
 <!-- Carrega o script de auto-salvamento primeiro -->
-<script src="{{ url_for('static', filename='js/auto_sav.js') }}"></script>
+<script src="{{ url_for('static', filename='js/rs_form_manager.js', v=rs_asset_version) }}"></script>
 
-<script>
-    // Verificar se o script de auto-salvamento foi carregado corretamente
-    console.log('Página view_registration.html carregada. Verificando script auto-salvamento...');
-    if (typeof autoSave === 'function') {
-        console.log('Script de auto-salvamento encontrado e inicializado corretamente!');
-    } else {
-        console.error('ERRO: Script de auto-salvamento não foi inicializado!');
-    }
-</script>
 
-<script src="{{ url_for('static', filename='js/form_submission.js') }}"></script>
+
+
 <script src="{{ url_for('static', filename='js/calcularIdade.js') }}"></script>
 <script src="{{ url_for('static', filename='js/verificarCPF.js') }}"></script>
 <script src="{{ url_for('static', filename='js/viewCurriculo.js') }}"></script>
 <script src="{{ url_for('static', filename='js/buscarCep.js') }}"></script>
 <script src="{{ url_for('static', filename='js/carregarCidades.js') }}"></script>
 <script src="{{ url_for('static', filename='js/mascaras.js') }}"></script>
-<script src="{{ url_for('static', filename='js/idadeFilhos.js') }}"></script>
-<script src="{{ url_for('static', filename='js/socket_recruiter.js') }}"></script>
-<script src="{{ url_for('static', filename='js/avaliacoes.js') }}"></script>
+<script src="{{ url_for('static', filename='js/rs_children.js', v=rs_asset_version) }}"></script>
+
+
 <script src="{{ url_for('static', filename='js/selecionar_horarios.js') }}"></script>
 <script src="{{ url_for('static', filename='js/motivo_reprovacao.js') }}"></script>
 <script src="{{ url_for('static', filename='js/toggle_regioes.js') }}"></script>
@@ -1969,14 +1900,14 @@ Sistema RS - Atualizar Ficha
 
 
 
-<script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/js/select2.min.js"></script>
-<script src="https://code.jquery.com/jquery-3.5.1.slim.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/@popperjs/core@2.5.2/dist/umd/popper.min.js"></script>
-<script src="https://stackpath.bootstrapcdn.com/bootstrap/4.5.2/js/bootstrap.min.js"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/jquery/3.6.0/jquery.min.js"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/jquery.mask/1.14.16/jquery.mask.min.js"></script>
-<script src="https://cdn.socket.io/4.0.0/socket.io.min.js"></script>
+
+
+
+
+
+
+
+
 
 <script>
     // Inicializa a conexão com o Socket.IO
